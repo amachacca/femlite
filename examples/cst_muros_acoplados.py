@@ -24,7 +24,8 @@ THICKNESS = 0.25
 E = 25e9
 NU = 0.20
 UNIT_WEIGHT = 24e3           # N/m³
-FLOOR_FORCES = (50e3, 100e3) # Fuerzas horizontales por nivel (N)
+FLOOR_FORCES_X = (50e3, 100e3)   # Fuerzas horizontales hacia +x (N)
+FLOOR_FORCES_Y = (-75e3, -150e3) # Fuerzas verticales hacia abajo (N)
 
 
 def subdivide(breaks, mesh_size):
@@ -79,13 +80,22 @@ def build(mode="plane_stress", mesh_size=0.25):
             model.body(tag, by=-UNIT_WEIGHT)
             model.body(tag+1, by=-UNIT_WEIGHT)
 
-            # Tracción horizontal uniforme sobre la cara superior de cada
-            # viga de acoplamiento, integrada como cargas nodales consistentes.
-            if w < xc < w+s:
-                for level, force in enumerate(FLOOR_FORCES, 1):
-                    if np.isclose(y[j+1], level*h, rtol=0, atol=1e-10):
-                        model.traction(tag+1, c, e, tx=force/(t*s))
             tag += 2
+
+    # Cargas nodales en los bordes superiores: primer nivel sobre la
+    # viga expuesta y segundo nivel sobre todo el coronamiento.
+    # El reparto por longitud tributaria conserva las fuerzas totales
+    # de cada nivel incluso cuando se modifica el tamaño de la malla.
+    for level, (fx, fy) in enumerate(zip(FLOOR_FORCES_X, FLOOR_FORCES_Y), 1):
+        j = int(np.flatnonzero(np.isclose(y, level*h, rtol=0, atol=1e-10))[0])
+        length = s if level == 1 else 2*w+s
+        for i in range(len(x)-1):
+            xc = (x[i]+x[i+1])/2
+            if level == 1 and not (w < xc < w+s):
+                continue
+            weight = (x[i+1]-x[i])/(2*length)
+            for k in (i, i+1):
+                model.load(node_ids[k, j], fx*weight, fy*weight)
 
     return model
 
@@ -93,7 +103,9 @@ def build(mode="plane_stress", mesh_size=0.25):
 def report(model):
     print(f"Nodos: {len(model.nodes)} | CST: {len(model.elements)}")
     print(f"Solver: {model.solver_used}")
-    print("Fuerza aplicada total (N):", model.F.reshape(-1, 2).sum(axis=0))
+    print("Cargas horizontales por nivel (N):", FLOOR_FORCES_X)
+    print("Cargas verticales por nivel (N):", FLOOR_FORCES_Y)
+    print("Fuerza aplicada total, incluido peso propio (N):", model.F.reshape(-1, 2).sum(axis=0))
     print("Reacción total (N):", model.R.reshape(-1, 2).sum(axis=0))
     print("Desplazamiento máximo (m):",
           np.linalg.norm(model.U.reshape(-1, 2), axis=1).max())
