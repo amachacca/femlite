@@ -36,7 +36,6 @@ class ResultViewer:
         self.heading = tk.StringVar(value="Modelo")
         ttk.Label(header, textvariable=self.heading, style="Header.TLabel",
                   font=("TkDefaultFont", 12, "bold")).pack(side="left", padx=12)
-        ttk.Button(header, text="Guardar PNG", command=self.save).pack(side="right", padx=(6, 0))
         ttk.Button(header, text="Ajustar vista", command=lambda: self.navigation.fit()).pack(side="right")
 
         self.panel = ttk.Frame(self.root)
@@ -157,3 +156,4 @@ def view(model, *, show=True, **kwargs):
     if show:
         viewer.run()
     return viewer
+

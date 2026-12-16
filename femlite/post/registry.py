@@ -22,8 +22,13 @@ class PlotRegistry:
         renderer, quantities, _ = self._get(model)
         return renderer, quantities
 
+    def has_draw(self, element_type):
+        adapter = self._adapters.get(frozenset((element_type,)))
+        return adapter is not None and adapter[2] is not None
+
     def resolve_draw(self, model):
         _, quantities, draw = self._get(model)
         if draw is None:
             raise NotImplementedError("This element needs an embedded draw adapter.")
         return draw, quantities
+

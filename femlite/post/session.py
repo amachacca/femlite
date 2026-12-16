@@ -26,15 +26,16 @@ LABELS = {
 
 
 class PlotSession:
-    def __init__(self, model, *, scale=1., cmap="viridis", **kwargs):
+    def __init__(self, model, *, scale=1., cmap="viridis", figure=None, **kwargs):
         model._require_solution()
         self.model = model
         self.solution = model.U
         self.draw, quantities = plot_registry.resolve_draw(model)
         self.options = tuple(q for q in quantities if q[0] not in
                              ("mesh", "model", "forces", "equivalent_load"))
-        self.figure = Figure(figsize=(8, 6))
-        FigureCanvasAgg(self.figure)
+        self.figure = figure if figure is not None else Figure(figsize=(8, 6))
+        if figure is None:
+            FigureCanvasAgg(self.figure)
         self.cache = {}
         self.scale = scale
         self.cmap = cmap
@@ -72,4 +73,5 @@ class PlotSession:
             self.figure.savefig(path, dpi=130)
             paths[name] = path
         return paths
+
 

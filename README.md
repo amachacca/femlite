@@ -1,24 +1,38 @@
-# FemLite 0.3.1
+# FemLite 0.4.0
 
 Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas.
 
-## Instalación
+## Aplicación de escritorio
 
-Desde la carpeta que contiene este archivo:
-
-```bash
-python -m pip install .
-```
-
-Dependencias: NumPy, SciPy y Matplotlib. Python 3.10 o superior. El visualizador usa Tkinter, incluido en la instalación estándar de Python para Windows (opción Tcl/Tk); en algunas distribuciones Linux se instala por separado (python3-tk).
-
-Si se dispone de SuiteSparse/CHOLMOD y las herramientas de compilación necesarias, puede instalarse el backend opcional:
+Instala el motor y las dependencias de mallado:
 
 ```bash
-python -m pip install ".[cholmod]"
+python -m pip install -e ".[app]"
+python -m femlite_app --json models/muros_acoplados.json
 ```
 
-No es necesario para usar el paquete. El backend integrado implementa Cholesky disperso LLᵀ con permutación Reverse Cuthill–McKee, almacenamiento CSC y resolución triangular de SciPy. Es apropiado para modelos pequeños y medianos. Para mallas grandes se recomienda CHOLMOD.
+También se puede ejecutar `femlite-app --json models/muros_acoplados.json` desde la consola. Sin argumentos se abre el modelo de referencia si se ejecuta desde la raíz del repositorio, o se solicita un archivo JSON.
+
+La interfaz usa Tkinter (en Windows, instala Python con Tcl/Tk). En Linux puede requerir python3-tk y las bibliotecas de sistema de Gmsh, como libGLU.
+
+El motor puede instalarse de forma independiente mediante `python -m pip install .`. NumPy, SciPy y Matplotlib son las dependencias base. Opcionalmente, con SuiteSparse/CHOLMOD instalado, usa `python -m pip install ".[cholmod]"` para el solucionador de alto rendimiento.
+
+### Flujo de uso
+
+1. Abrir un modelo JSON. Se muestra la geometría, apoyos y cargas.
+2. En **Modelo**, elegir la familia triangular o cuadrilateral, el algoritmo Gmsh, los tamaños mínimo y máximo de referencia y las iteraciones de suavizado.
+3. Elegir un elemento finito compatible mediante los botones de selección. La formulación y el adaptador gráfico deben estar registrados para habilitarlo.
+4. Pulsar **Generar malla**. El programa conserva la conectividad de las aristas geométricas para aplicar las condiciones de frontera independientemente de la discretización.
+5. Pulsar **Ejecutar análisis**, arriba a la derecha. Se ensambla y resuelve usando FEMLite y se habilita la pestaña **Resultados**.
+6. Elegir un resultado. Puede superponerse el modelo mediante su casilla. Zoom con la rueda, pan arrastrando y doble clic para ajustar la vista.
+
+El CST es el único elemento de análisis implementado. Las mallas cuadriláteras se pueden generar e inspeccionar, pero el análisis correspondiente permanece deshabilitado hasta implementar Q4 u otro elemento compatible. Los tamaños Gmsh son objetivos de discretización, no garantías estrictas del tamaño final de cada celda; la recombinación y subdivisión pueden reducirlos.
+
+### Archivo JSON de referencia
+
+`models/muros_acoplados.json` contiene puntos geométricos, aristas orientadas, contorno exterior y huecos, material, espesor, estado plano, apoyos y cargas. Los apoyos se asocian a aristas. Las fuerzas de borde son resultantes totales (N), que se distribuyen con las integrales de las funciones de forma de línea. El peso propio se define como fuerza de volumen (N/m³). Las dimensiones, propiedades y fuerzas del ejemplo son ilustrativas.
+
+El esquema actual admite una superficie plana con huecos poligonales rectos y un material homogéneo. El archivo permanece igual al cambiar tamaño de malla o familia de elemento.
 
 ## Ejemplo mínimo
 
@@ -164,8 +178,17 @@ femlite/
         viewer.py           Interfaz de escritorio Tkinter
         viewport.py         Encuadre, zoom, pan y coordenadas
         __init__.py         Despacho, view y exportación
-examples/
-    cst_muros_acoplados.py   Muros acoplados de dos pisos
+femlite_app/
+    document.py         Lectura y validación JSON
+    meshing.py          Gmsh e identificación de aristas
+    elements.py         Correspondencia de tipos de elemento
+    analysis.py         Conversión a modelo FEMLite
+    controller.py       Estado de mallado y análisis
+    preview.py          Geometría y malla sin resolver
+    window.py           Interfaz con pestañas
+    __main__.py         Entrada de consola
+models/
+    muros_acoplados.json  Modelo de referencia
 tests/
     test_femlite.py         Formulación y resolución
     test_extension.py       Extensibilidad y figura única
@@ -182,23 +205,11 @@ Los módulos cst.py y solver.py en la raíz conservan las importaciones anterior
 
 `tests/test_extension.py` contiene un resorte unidimensional de prueba (dos GDL elementales), que demuestra que el núcleo puede resolver otro tipo de elemento sin modificar el ensamblaje.
 
-## Ejemplos
+## Caso de referencia
 
-Después de instalar:
+El modelo de muros acoplados se encuentra en `models/muros_acoplados.json`. No necesita un script de ejemplo por cada formulación. La malla de Gmsh conserva las aristas de apoyo y carga; la resultante horizontal total es 150 kN y la vertical total aplicada, incluyendo peso propio, es −350.28 kN.
 
-```bash
-python examples/cst_muros_acoplados.py --mode plane_stress
-python examples/cst_muros_acoplados.py --mode plane_strain
-```
-
-En cada ejecución se resuelven dos muros acoplados de dos pisos con bases empotradas, peso propio y cargas de ambos signos en las direcciones cartesianas (horizontal positiva y vertical negativa). Se imprimen los resultados nodales y elementales y se abre una ventana interactiva. Se pueden guardar las figuras por separado sin abrir ventanas:
-
-```bash
-python examples/cst_muros_acoplados.py --mode plane_stress --no-show --output resultados_tension
-python examples/cst_muros_acoplados.py --mode plane_strain --no-show --output resultados_deformacion
-```
-
-En un servidor sin interfaz gráfica se puede establecer MPLBACKEND=Agg.
+Para incorporar otro elemento a la aplicación registra su formulación en el motor y su adaptador de resultados, y declara su familia, orden y tipo Gmsh en `femlite_app/elements.py`. El selector se habilita únicamente cuando ambas implementaciones existen. La conversión presupone la convención de conectividad de Gmsh y el constructor de material plano usados por los adaptadores actuales; para un elemento con convenciones diferentes será necesario extender el adaptador de conversión.
 
 ## Pruebas
 
@@ -206,8 +217,9 @@ En un servidor sin interfaz gráfica se puede establecer MPLBACKEND=Agg.
 python -m unittest discover -s tests -v
 ```
 
-Se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados, encuadre completo, barra horizontal y navegación del lienzo.
+Se verifican lectura JSON, mallado Gmsh triangular y cuadrilateral, orden superior, conservación de cargas y análisis CST para distintos tamaños de malla. También se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados, encuadre completo, barra horizontal y navegación del lienzo.
 
 Alcance de esta versión: análisis estático lineal, material homogéneo e isótropo por elemento, espesor constante por elemento y condiciones de frontera cartesianas. Solo se distribuye CST como elemento de producción. Todavía no incluye plasticidad, grandes deformaciones ni dinámica. La visualización de familias mixtas requiere un adaptador específico.
+
 
 

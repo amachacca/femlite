@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "name": "Muros acoplados de dos pisos",
+  "units": {"length": "m", "force": "N", "stress": "Pa"},
+  "material": {"E": 25000000000, "nu": 0.20, "thickness": 0.25, "mode": "plane_stress"},
+  "points": {
+    "p1": [0, 0], "p2": [1.5, 0], "p3": [1.5, 2.1], "p4": [3.1, 2.1],
+    "p5": [3.1, 0], "p6": [4.6, 0], "p7": [4.6, 6], "p8": [0, 6],
+    "p9": [1.5, 3], "p10": [1.5, 5.1], "p11": [3.1, 5.1], "p12": [3.1, 3]
+  },
+  "edges": {
+    "base_izquierda": ["p1", "p2"], "jamba_inferior_izquierda": ["p2", "p3"],
+    "intradós_inferior": ["p3", "p4"], "jamba_inferior_derecha": ["p4", "p5"],
+    "base_derecha": ["p5", "p6"], "lateral_derecho": ["p6", "p7"],
+    "coronamiento": ["p7", "p8"], "lateral_izquierdo": ["p8", "p1"],
+    "jamba_superior_izquierda": ["p9", "p10"], "intradós_superior": ["p10", "p11"],
+    "jamba_superior_derecha": ["p11", "p12"], "nivel_1": ["p12", "p9"]
+  },
+  "surface": {
+    "outer": ["base_izquierda", "jamba_inferior_izquierda", "intradós_inferior", "jamba_inferior_derecha", "base_derecha", "lateral_derecho", "coronamiento", "lateral_izquierdo"],
+    "holes": [["jamba_superior_izquierda", "intradós_superior", "jamba_superior_derecha", "nivel_1"]]
+  },
+  "supports": [
+    {"edges": ["base_izquierda", "base_derecha"], "fix": [1, 1]}
+  ],
+  "loads": {
+    "body": [0, -24000],
+    "edge_resultants": [
+      {"edge": "nivel_1", "force": [50000, -75000]},
+      {"edge": "coronamiento", "force": [100000, -150000]}
+    ]
+  }
+}
