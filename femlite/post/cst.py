@@ -1,11 +1,10 @@
 """Matplotlib plots. CST fields are piecewise constant, with no nodal averaging."""
 import numpy as np
-import matplotlib.pyplot as plt
 import matplotlib.tri as mtri
 
 
-def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
-         cmap="viridis", edges=True, show=False, colorbar=True):
+def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
+         cmap="viridis", edges=True, colorbar=True, model_overlay=False, cache=None):
     """Plot mesh, displacement, stress, strain, von_mises or force vectors.
 
     Stress/strain use flat face colors; displacement uses the CST linear field.
@@ -18,7 +17,7 @@ def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
     what = aliases.get(what, what)
     if not model.elements:
         raise ValueError("No elements to plot.")
-    if what != "mesh" or deform:
+    if what not in ("mesh", "model") or deform:
         model._require_solution()
     tags = list(model.nodes)
     index = {n: i for i, n in enumerate(tags)}
@@ -28,18 +27,22 @@ def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
     a, b = xy[triangles[:, 1]]-xy[triangles[:, 0]], xy[triangles[:, 2]]-xy[triangles[:, 0]]
     cw = a[:, 0]*b[:, 1]-a[:, 1]*b[:, 0] < 0
     triangles[cw] = triangles[cw][:, [0, 2, 1]]
+    original_xy = xy.copy()
     if deform or what == "deformed":
         if not np.isfinite(scale):
             raise ValueError("Invalid deformation scale.")
         xy = xy + scale*np.array([model.disp(n)[:2] for n in tags])
     tri = mtri.Triangulation(xy[:, 0], xy[:, 1], triangles)
-    fig, ax = plt.subplots(layout="constrained")
+    fig = figure
+    fig.clear()
+    ax = fig.add_subplot(111)
 
     title, artist = what, None
-    if what in ("mesh", "deformed"):
-        ax.triplot(tri, color="0.25", linewidth=0.8)
+    if what in ("mesh", "model", "deformed"):
+        if what != "model":
+            ax.triplot(tri, color="0.25", linewidth=0.8)
     elif what in ("stress", "strain", "von_mises", "energy"):
-        results = [model.result(e) for e in model.elements]
+        results = element_results(model, cache)
         if what == "stress":
             component = component or "xx"
             keys = {"xx": 0, "yy": 1, "xy": 2, "sigma_x": 0, "sigma_y": 1, "tau_xy": 2}
@@ -77,7 +80,8 @@ def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
             ax.triplot(tri, color="0.3", linewidth=0.5)
         title = "displacement " + component
     elif what in ("forces", "reaction", "internal_force", "end_force", "equivalent_load"):
-        ax.triplot(tri, color="0.6", linewidth=0.7)
+        if edges:
+            ax.triplot(tri, color="0.6", linewidth=0.7)
         if what == "forces":
             v = model.F.reshape(-1, model.ndf)[:, :2]
             points = xy
@@ -89,11 +93,11 @@ def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
             points = xy
         else:
             points, v = [], []
-            for e in model.elements.values():
+            for e, result in zip(model.elements.values(), element_results(model, cache)):
                 verts = xy[[index[n] for n in e.nodes]]
                 # Move each arrow slightly towards its own element centroid.
                 points.extend(0.85*verts + 0.15*verts.mean(axis=0))
-                v.extend(model.result(e.tag)[what].reshape(3, 2))
+                v.extend(result[what].reshape(3, 2))
             points, v = np.asarray(points), np.asarray(v)
         mag = np.linalg.norm(v, axis=1)
         active = mag > 0
@@ -107,14 +111,41 @@ def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
                  "equivalent_load": "Element equivalent distributed loads"}[what]
     else:
         raise ValueError("Unknown plot quantity.")
+    if model_overlay or what == "model":
+        from .model_layer import draw_model
+        original_tri = mtri.Triangulation(original_xy[:, 0], original_xy[:, 1], triangles)
+        draw_model(ax, model, tags, index, original_xy, original_tri)
     if artist is not None and colorbar:
         fig.colorbar(artist, ax=ax, label=title)
     ax.set_aspect("equal")
     ax.set_xlabel("x")
     ax.set_ylabel("y")
+    from .session import LABELS
+    title = "Modelo" if what == "model" else LABELS.get((what, component), title)
     ax.set_title(title)
     ax.autoscale_view()
-    fig.canvas.manager.set_window_title(title)
+    return fig, ax
+
+
+
+def element_results(model, cache=None):
+    """Only recover elemental results once per unchanged viewer session."""
+    if cache is None:
+        return [model.result(e) for e in model.elements]
+    if "elements" not in cache:
+        cache["elements"] = [model.result(e) for e in model.elements]
+    return cache["elements"]
+
+
+def plot(model, what="mesh", component=None, *, show=False, **kwargs):
+    """Standalone figure for programmatic use."""
+    import matplotlib.pyplot as plt
+    fig = plt.figure(layout="constrained")
+    try:
+        draw(model, fig, what, component, **kwargs)
+    except Exception:
+        plt.close(fig)
+        raise
     if show:
         plt.show(block=False)
-    return fig, ax
+    return fig, fig.axes[0]

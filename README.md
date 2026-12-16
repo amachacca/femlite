@@ -1,4 +1,4 @@
-# FemLite 0.2.0
+# FemLite 0.3.0
 
 Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas.
 
@@ -10,7 +10,7 @@ Desde la carpeta que contiene este archivo:
 python -m pip install .
 ```
 
-Dependencias: NumPy, SciPy y Matplotlib. Python 3.10 o superior.
+Dependencias: NumPy, SciPy y Matplotlib. Python 3.10 o superior. El visualizador usa Tkinter, incluido en la instalación estándar de Python para Windows (opción Tcl/Tk); en algunas distribuciones Linux se instala por separado (python3-tk).
 
 Si se dispone de SuiteSparse/CHOLMOD y las herramientas de compilación necesarias, puede instalarse el backend opcional:
 
@@ -50,7 +50,7 @@ print(model.reaction(1))
 print(model.result(1)["stress"])
 print(model.result(1)["strain"])
 
-model.plot("stress", "xx", show=True)
+model.view()
 ```
 
 Puede crearse más de un modelo independiente mediante `from femlite import Model; m = Model()`.
@@ -76,7 +76,9 @@ Puede crearse más de un modelo independiente mediante `from femlite import Mode
 | `reaction(node_tag)` | Residuo nodal KU − F; corresponde a reacciones en GDL restringidos. |
 | `result(element_tag)` | Diccionario de resultados del CST. |
 | `plot(what, component=None, **kwargs)` | Crea una figura independiente y devuelve figure y axes. |
-| `plot_all(show=False, **kwargs)` | Crea una figura independiente por cada resultado disponible. |
+| `view(scale=1, show=True)` | Abre el visualizador interactivo en una ventana. |
+| `plot_all(show=True, **kwargs)` | Alias de view; abre un visualizador único. |
+| `export_plots(directory, **kwargs)` | Exporta los resultados a PNG secuencialmente con una sola figura. |
 | `show()` | Muestra las figuras abiertas. |
 
 Las cargas se acumulan. Cualquier modificación del modelo invalida la solución anterior. Los identificadores de los nodos no necesitan ser consecutivos. El orden global de GDL sigue el orden de creación de nodos.
@@ -122,41 +124,21 @@ También se pueden consultar las matrices mediante `model.elements[tag].getB()`,
 ## Postprocesamiento
 
 ```python
-model.plot("mesh")
-model.plot("deformed", scale=100)
-model.plot("displacement", "x")
-model.plot("displacement", "y")
-model.plot("stress", "xx")
-model.plot("stress", "yy")
-model.plot("stress", "xy")
-model.plot("stress", "zz")
-model.plot("strain", "xx")
-model.plot("strain", "yy")
-model.plot("strain", "xy")
-model.plot("strain", "zz")
-model.plot("von_mises")
-model.plot("energy")
-model.plot("forces")
-model.plot("reaction")
-model.plot("internal_force")
-model.plot("end_force")
-model.plot("equivalent_load")
-model.show()
+model.solve()
+model.view(scale=100)
 ```
 
-Las cantidades elementales se representan con un único color por triángulo usando `facecolors` y `shading="flat"`. No hay promediado nodal ni suavizado de tensiones o deformaciones entre elementos. Las componentes de desplazamiento se visualizan con gradación de color entre los valores nodales, siguiendo el campo lineal del CST.
+El visualizador de escritorio usa Tkinter y un único lienzo de Matplotlib. La casilla **Modelo** reúne geometría, malla, restricciones y cargas externas. Puede activarse junto a un resultado. La geometría de referencia permanece sin deformar cuando se superpone con la deformada. Las cargas concentradas y las cargas distribuidas equivalentes se distinguen por color; sus flechas utilizan escalas gráficas independientes.
 
-Cada llamada a `plot` crea una figura independiente con su propio título. En un backend gráfico de Matplotlib, cada figura tiene su propia ventana. `show=True` en un gráfico individual muestra las figuras sin bloquear el script; usa `model.show()` al final para mantener las ventanas abiertas. Los IDE que capturan gráficos internamente pueden mostrarlos en su visor; ejecuta el ejemplo desde una terminal con un backend GUI (por ejemplo TkAgg o QtAgg) para obtener ventanas del sistema operativo.
+Las demás casillas son mutuamente excluyentes: al activar un resultado se desactiva el anterior. Se incluyen las dos componentes de desplazamiento, la forma deformada, las cuatro componentes de esfuerzo, las cuatro de deformación, von Mises, energía, reacciones y fuerzas internas/de extremo. La ventana permite zoom, desplazamiento, ajustar la escala de la deformada y guardar la vista como PNG.
 
-Para generar todos los gráficos de una vez:
+Se mantiene una sola figura y se recuperan las respuestas elementales bajo demanda, una vez por sesión. Las tensiones y deformaciones del CST tienen un único color por triángulo, sin interpolación nodal. Las componentes de desplazamiento conservan la visualización lineal.
+
+`model.plot_all()` abre el mismo visualizador. La API `model.plot("stress", "xx")` se conserva para generar una figura individual programáticamente. Para exportar sin abrir ventanas:
 
 ```python
-model.plot_all(scale=100, show=True)
+model.export_plots("resultados", scale=100)
 ```
-
-`plot_all()` crea 19 figuras y devuelve un diccionario con pares (figura, ejes). Opciones: `deform=True`, `scale=100`, `cmap="turbo"`, `edges=False`, `colorbar=False`. El parámetro `ax` se eliminó para garantizar figuras independientes.
-
-Las flechas de fuerzas muestran vectores nodales, no un campo continuo de esfuerzo. La escala de flechas es gráfica y no corresponde a una escala geométrica de desplazamiento.
 
 ## Arquitectura
 
@@ -177,12 +159,15 @@ femlite/
     post/
         registry.py         Registro de adaptadores gráficos
         cst.py              Visualización específica del CST
-        __init__.py         Despacho y plot_all
+        session.py          Sesión de figura única y caché de resultados
+        model_layer.py      Malla, apoyos y cargas
+        viewer.py           Interfaz de escritorio Tkinter
+        __init__.py         Despacho, view y exportación
 examples/
-    plate.py                Placa en voladizo en ambos estados planos
+    cst_muros_acoplados.py   Muros acoplados de dos pisos
 tests/
     test_femlite.py         Formulación y resolución
-    test_extension.py       Extensibilidad y figuras independientes
+    test_extension.py       Extensibilidad y figura única
 ```
 
 Los módulos cst.py y solver.py en la raíz conservan las importaciones anteriores.
@@ -192,7 +177,7 @@ Los módulos cst.py y solver.py en la raíz conservan las importaciones anterior
 1. Crear una subclase de `Element` en un archivo nuevo, con atributos de clase `ndm`, `ndf` y `node_count`. El constructor recibe `(tag, nodes, xy, *args, **kwargs)` y debe guardar `tag` y `nodes`.
 2. Implementar `getK()` y `response(d)`. La respuesta debe incluir `internal_force` en el orden local. Opcionalmente implementar `body()` y `traction()`, y redefinir `dof_keys` si el elemento usa un subconjunto de GDL del modelo.
 3. Registrar la clase con `registry.register("nombre", Clase)` y usar `model.add("nombre", tag, conectividad, ...)`. El ensamblador y el análisis no necesitan modificaciones.
-4. Implementar un adaptador gráfico con la interpolación apropiada y registrarlo mediante `femlite.post.plot_registry.register(Clase, renderer, cantidades)`. El renderizador recibe el modelo, el nombre del resultado y su componente, más opciones. Debe devolver (figura, ejes) y crear una figura propia. Las cantidades son pares (nombre, componente). Para familias mixtas se registra un adaptador explícito con una tupla de clases.
+4. Implementar un adaptador gráfico con la interpolación apropiada y registrarlo mediante `femlite.post.plot_registry.register(Clase, renderer, cantidades)`. El renderizador recibe el modelo, el nombre del resultado y su componente, más opciones. Debe devolver (figura, ejes). Para el visualizador, implementar también draw(model, figure, what, component, **kwargs) y registrarlo con draw=draw; debe reutilizar la figura entregada. Las cantidades son pares (nombre, componente). Para familias mixtas se registra un adaptador explícito con una tupla de clases.
 
 `tests/test_extension.py` contiene un resorte unidimensional de prueba (dos GDL elementales), que demuestra que el núcleo puede resolver otro tipo de elemento sin modificar el ensamblaje.
 
@@ -201,15 +186,15 @@ Los módulos cst.py y solver.py en la raíz conservan las importaciones anterior
 Después de instalar:
 
 ```bash
-python examples/plate.py --mode plane_stress
-python examples/plate.py --mode plane_strain
+python examples/cst_muros_acoplados.py --mode plane_stress
+python examples/cst_muros_acoplados.py --mode plane_strain
 ```
 
-En cada ejecución se resuelve una placa con 192 CST, se muestran todos los resultados nodales (desplazamientos, reacciones, fuerzas) y elementales (esfuerzos, deformaciones, fuerzas y energía) en la terminal y se crean 19 ventanas individuales. Se pueden guardar las figuras por separado sin abrir ventanas:
+En cada ejecución se resuelven dos muros acoplados de dos pisos con bases empotradas, peso propio y cargas de ambos signos en las direcciones cartesianas (horizontal positiva y vertical negativa). Se imprimen los resultados nodales y elementales y se abre una ventana interactiva. Se pueden guardar las figuras por separado sin abrir ventanas:
 
 ```bash
-python examples/plate.py --mode plane_stress --no-show --output resultados_tension
-python examples/plate.py --mode plane_strain --no-show --output resultados_deformacion
+python examples/cst_muros_acoplados.py --mode plane_stress --no-show --output resultados_tension
+python examples/cst_muros_acoplados.py --mode plane_strain --no-show --output resultados_deformacion
 ```
 
 En un servidor sin interfaz gráfica se puede establecer MPLBACKEND=Agg.
@@ -220,6 +205,7 @@ En un servidor sin interfaz gráfica se puede establecer MPLBACKEND=Agg.
 python -m unittest discover -s tests -v
 ```
 
-Se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y 19 figuras independientes.
+Se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados.
 
 Alcance de esta versión: análisis estático lineal, material homogéneo e isótropo por elemento, espesor constante por elemento y condiciones de frontera cartesianas. Solo se distribuye CST como elemento de producción. Todavía no incluye plasticidad, grandes deformaciones ni dinámica. La visualización de familias mixtas requiere un adaptador específico.
+

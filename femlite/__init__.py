@@ -5,4 +5,5 @@ from .materials import ElasticPlane
 
 model = Model()
 __all__ = ["model", "Model", "CST", "Element", "registry", "ElasticPlane"]
-__version__ = "0.2.0"
+__version__ = "0.3.0"
+

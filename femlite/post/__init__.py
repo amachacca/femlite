@@ -1,6 +1,6 @@
-"""Dispatch plots to the appropriate element-family renderer."""
+"""Public postprocessing API."""
 from .registry import PlotRegistry
-from .cst import plot as plot_cst
+from .cst import plot as plot_cst, draw as draw_cst
 from ..elements import CST
 
 plot_registry = PlotRegistry()
@@ -13,31 +13,29 @@ CST_QUANTITIES = (
     ("reaction", None), ("internal_force", None), ("end_force", None),
     ("equivalent_load", None),
 )
-plot_registry.register(CST, plot_cst, CST_QUANTITIES)
+plot_registry.register(CST, plot_cst, CST_QUANTITIES, draw=draw_cst)
 
 
 def plot(model, what="mesh", component=None, **kwargs):
-    if "ax" in kwargs:
-        raise TypeError("Each plot creates its own figure; ax is no longer accepted.")
     if not model.elements:
         raise ValueError("No elements to plot.")
     renderer, _ = plot_registry.resolve(model)
     return renderer(model, what, component, **kwargs)
 
 
-def plot_all(model, *, show=False, **kwargs):
-    """Create an independent figure for every supported result.
+def view(model, **kwargs):
+    """Open the single-window interactive viewer."""
+    from .viewer import view as open_viewer
+    return open_viewer(model, **kwargs)
 
-    show=True displays all figures together (one window per figure on GUI
-    backends) and blocks until the windows are closed.
-    """
-    import matplotlib.pyplot as plt
-    model._require_solution()
-    _, quantities = plot_registry.resolve(model)
-    figures = {}
-    for what, component in quantities:
-        key = what if component is None else f"{what}_{component}"
-        figures[key] = plot(model, what, component, show=False, **kwargs)
-    if show:
-        plt.show()
-    return figures
+
+def plot_all(model, *, show=True, **kwargs):
+    """Compatibility alias: use one viewer, never create all figures."""
+    return view(model, show=show, **kwargs)
+
+
+def export(model, directory, **kwargs):
+    """Save all results sequentially using one headless Figure."""
+    from .session import PlotSession
+    session = PlotSession(model, **kwargs)
+    return session.export(directory)

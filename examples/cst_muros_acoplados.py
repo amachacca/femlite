@@ -1,15 +1,14 @@
-"""Ejemplo FemLite 0.2.0: dos muros acoplados de dos niveles mediante CST.
+"""Ejemplo FemLite 0.3.0: dos muros acoplados de dos niveles mediante CST.
 
 Geometría y cargas ilustrativas, adoptadas a partir de la imagen de referencia.
 Unidades: N, m, Pa. Análisis estático lineal con bases empotradas.
 Ejecutar: python cst_muros_acoplados.py
 Opciones: --mode plane_strain --mesh-size 0.20 --no-show --output resultados
-Requiere el paquete femlite 0.2.0 instalado.
+Requiere el paquete femlite 0.3.0 instalado.
 """
 import argparse
 from pathlib import Path
 import numpy as np
-import matplotlib.pyplot as plt
 from femlite import Model
 
 
@@ -144,19 +143,12 @@ def main():
         0.05 * 2*STORY_HEIGHT / umax if umax > 0 else 1.0)
     print(f"Factor de amplificación de la deformada: {scale:.2f}")
 
-    # 19 figuras independientes, con esfuerzos y deformaciones constantes.
-    figures = model.plot_all(scale=scale, show=False)
-
     if args.output:
-        args.output.mkdir(parents=True, exist_ok=True)
-        for name, (fig, ax) in figures.items():
-            fig.savefig(args.output / f"{name}.png", dpi=150)
-
-    if args.no_show:
-        plt.close("all")
-    else:
-        model.show()
+        model.export_plots(args.output, scale=scale)
+    if not args.no_show:
+        model.view(scale=scale)
 
 
 if __name__ == "__main__":
     main()
+

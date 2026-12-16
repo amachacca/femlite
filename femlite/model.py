@@ -167,6 +167,14 @@ class Model:
         import matplotlib.pyplot as plt
         plt.show()
 
+    def view(self, **kwargs):
+        from .post import view
+        return view(self, **kwargs)
+
+    def export_plots(self, directory, **kwargs):
+        from .post import export
+        return export(self, directory, **kwargs)
+
     def plot_all(self, **kwargs):
         from .post import plot_all
         return plot_all(self, **kwargs)
@@ -174,3 +182,4 @@ class Model:
     def plot(self, what="mesh", component=None, **kwargs):
         from .post import plot
         return plot(self, what, component, **kwargs)
+
