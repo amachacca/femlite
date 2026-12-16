@@ -57,7 +57,7 @@ class TestDesktop(unittest.TestCase):
     def test_workflow(self):
         w = self.w
         self.assertTrue(w.auto_mesh.isChecked())
-        self.assertEqual(set(w.radios), {"cst"})
+        self.assertEqual(set(w.radios), {"cst","t6"})
         self.wait_for(lambda: w.run_button.isEnabled())
         self.assertEqual(w.model_tab.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.assertFalse(w.model_tab.verticalScrollBar().isVisible())
@@ -155,3 +155,23 @@ class TestDesktop(unittest.TestCase):
         w.size_max.set_value(.5)
         self.assertFalse(w.tabs.isTabEnabled(1))
         self.assertIsNone(w.session)
+
+    def test_t6_selection_and_results(self):
+        w=self.w
+        w.size_max.set_value(.5)
+        w.radios["t6"].click()
+        self.wait_for(lambda:w.run_button.isEnabled())
+        self.assertEqual(w.controller.mesh.config.order,2)
+        self.assertEqual({typ for _,typ,_ in w.controller.mesh.cells},{9})
+        w.run_button.click()
+        self.wait_for(lambda:w.session is not None and w.tabs.currentIndex()==1)
+        stress=next(b for b,q in w.result_options.items() if q==("stress","xx"))
+        stress.click()
+        field=w.figure.axes[0].collections[0]
+        self.assertGreater(len(field.get_array()),len(w.session.model.elements))
+        values=field.get_array().copy()
+        view=w.navigation.snapshot()
+        w.deformed.click()
+        np.testing.assert_allclose(w.figure.axes[0].collections[0].get_array(),values)
+        np.testing.assert_allclose(w.navigation.snapshot()[0],view[0])
+        self.assertAlmostEqual(w.navigation.snapshot()[1],view[1])

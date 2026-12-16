@@ -3,10 +3,13 @@ import numpy as np
 from matplotlib.lines import Line2D
 
 
-def draw_model(ax, model, tags, index, xy, tri):
-    ax.triplot(tri, color="#64748b", linewidth=0.45, alpha=.8, zorder=3)
-    from .viewport import draw_boundary
-    draw_boundary(ax, xy, tri.triangles, color="#172b4d", linewidth=1.4, zorder=4)
+def draw_model(ax, model, tags, index, xy, tri=None, *, mesh_layer=None):
+    if mesh_layer is None:
+        ax.triplot(tri, color="#64748b", linewidth=0.45, alpha=.8, zorder=3)
+        from .viewport import draw_boundary
+        draw_boundary(ax, xy, tri.triangles, color="#172b4d", linewidth=1.4, zorder=4)
+    else:
+        mesh_layer(ax)
     bounds = [xy]
     handles = [Line2D([], [], color="#172b4d", label="Geometría y malla")]
     masks = {}
@@ -56,4 +59,5 @@ def draw_model(ax, model, tags, index, xy, tri):
     ax.legend(handles=handles, loc="upper left", fontsize=8,
               frameon=False, borderpad=.6)
     return np.vstack(bounds)
+
 

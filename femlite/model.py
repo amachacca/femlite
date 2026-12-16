@@ -39,6 +39,15 @@ class Model:
     def cst(self, tag, n1, n2, n3, E, nu, t=1.0, mode="plane_stress"):
         return self.add("cst", tag, (n1, n2, n3), E, nu, t, mode)
 
+    def t6(self, tag, n1, n2, n3, n4, n5, n6, E, nu, t=1., mode="plane_stress", **kwargs):
+        return self.add("t6", tag, (n1,n2,n3,n4,n5,n6), E, nu, t, mode, **kwargs)
+
+    def field(self, tag, xi, eta):
+        """Direct pointwise field of an isoparametric element."""
+        self._require_solution()
+        e = self.elements[tag]
+        return e.field(xi, eta, self.U[self._dofmap.element(e)])
+
     def add(self, kind, tag, nodes, *args, **kwargs):
         """Generic factory, e.g. add("cst", 1, (1,2,3), E, nu)."""
         cls = registry.get(kind)
@@ -182,4 +191,5 @@ class Model:
     def plot(self, what="mesh", component=None, **kwargs):
         from .post import plot
         return plot(self, what, component, **kwargs)
+
 

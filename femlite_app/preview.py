@@ -31,7 +31,14 @@ def draw_preview(figure, doc, mesh=None):
         polygons = []
         for _, typ, row in mesh.cells:
             count = 3 if typ in (2,9) else 4
-            polygons.append([mesh.nodes[n] for n in row[:count]])
+            if typ == 9:
+                from femlite.post.t6 import edge_paths
+                from types import SimpleNamespace
+                xy = np.array([mesh.nodes[n] for n in row])
+                paths,_ = edge_paths([SimpleNamespace(nodes=row)],xy,{n:i for i,n in enumerate(row)})
+                polygons.append(np.concatenate([path[:-1] for path in paths]))
+            else:
+                polygons.append([mesh.nodes[n] for n in row[:count]])
         ax.add_collection(PolyCollection(polygons, facecolors="none",
                                           edgecolors="#69849e", linewidths=.45))
     for support in doc.get("supports", []):
@@ -70,3 +77,4 @@ def draw_preview(figure, doc, mesh=None):
     ax._femlite_bounds = np.array(bounds)
     fit_bounds(ax, ax._femlite_bounds)
     return ax
+

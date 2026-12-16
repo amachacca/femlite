@@ -1,6 +1,6 @@
-# FemLite 0.4.2
+# FemLite 0.5.0
 
-Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas.
+Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas, y el triángulo cuadrático isoparamétrico T6 (LST).
 
 ## Aplicación de escritorio
 
@@ -26,7 +26,7 @@ El motor puede instalarse de forma independiente mediante `python -m pip install
 5. Pulsar **Ejecutar análisis**, arriba a la derecha. Se ensambla y resuelve usando FEMLite y se habilita la pestaña **Resultados**.
 6. Elegir **Modelo** o un resultado (selección exclusiva). La casilla **Mostrar en estado deformado** cambia la geometría representada, no los valores calculados. Ajusta la escala de deformada si lo necesitas. Zoom con la rueda, pan arrastrando y doble clic para ajustar la vista. El centro y el zoom se conservan al cambiar de resultado.
 
-El CST es el único elemento de análisis implementado. Las mallas cuadriláteras se pueden generar e inspeccionar, pero el análisis correspondiente permanece deshabilitado hasta implementar Q4 u otro elemento compatible. Los tamaños Gmsh son objetivos de discretización, no garantías estrictas del tamaño final de cada celda; la recombinación y subdivisión pueden reducirlos.
+Los elementos CST y T6 están disponibles para el análisis triangular. Seleccionar T6 genera una malla de segundo orden con seis nodos por elemento. Las mallas cuadriláteras se pueden generar e inspeccionar, pero el análisis correspondiente permanece deshabilitado hasta implementar Q4 u otro elemento compatible. Los tamaños Gmsh son objetivos de discretización, no garantías estrictas del tamaño final de cada celda; la recombinación y subdivisión pueden reducirlos.
 
 ### Archivo JSON de referencia
 
@@ -88,7 +88,9 @@ Puede crearse más de un modelo independiente mediante `from femlite import Mode
 | `disp(node_tag)` | Desplazamiento [ux, uy]. |
 | `nodal_force(node_tag)` | Fuerza externa ensamblada, incluidas cargas equivalentes. |
 | `reaction(node_tag)` | Residuo nodal KU − F; corresponde a reacciones en GDL restringidos. |
-| `result(element_tag)` | Diccionario de resultados del CST. |
+| `result(element_tag)` | Resultados elementales: para T6, campos en el centroide y fuerzas/energía integradas. |
+| `field(element_tag, xi, eta)` | Campos puntuales del T6 evaluados en coordenadas naturales. |
+| `t6(tag, n1, n2, n3, n4, n5, n6, E, nu, t=1, mode="plane_stress", order=6)` | Triángulo cuadrático isoparamétrico; nodos intermedios 12, 23, 31. |
 | `plot(what, component=None, **kwargs)` | Crea una figura independiente y devuelve figure y axes. |
 | `view(scale=1, show=True)` | Abre el visualizador interactivo en una ventana. |
 | `plot_all(show=True, **kwargs)` | Alias de view; abre un visualizador único. |
@@ -221,8 +223,16 @@ python -m unittest discover -s tests -v
 
 Se verifican lectura JSON, mallado Gmsh triangular y cuadrilateral, orden superior, conservación de cargas y análisis CST para distintos tamaños de malla. También se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados, encuadre completo, barra horizontal y navegación del lienzo.
 
-Alcance de esta versión: análisis estático lineal, material homogéneo e isótropo por elemento, espesor constante por elemento y condiciones de frontera cartesianas. Solo se distribuye CST como elemento de producción. Todavía no incluye plasticidad, grandes deformaciones ni dinámica. La visualización de familias mixtas requiere un adaptador específico.
+Alcance de esta versión: análisis estático lineal, material homogéneo e isótropo por elemento, espesor constante por elemento y condiciones de frontera cartesianas. Se distribuyen CST y T6 como elementos de producción. Todavía no incluye plasticidad, grandes deformaciones ni dinámica. La visualización de familias mixtas requiere un adaptador específico.
 
 
 
 
+
+## Elemento T6
+
+El elemento utiliza seis funciones cuadráticas de Lagrange y doce grados de libertad. El jacobiano se calcula en cada punto y se verifica su signo sobre el dominio triangular. Se admiten geometrías afines y no afines con contorno simple. La rigidez y las cargas volumétricas se integran mediante cuadratura Gauss-Legendre con transformación de Duffy (orden 6 por defecto, configurable por elemento); la tracción usa cuadratura unidimensional sobre la arista cuadrática. Gmsh genera aristas rectas en el esquema JSON actual. La fuerza volumétrica constante en un T6 afín actúa, de forma consistente, sobre los tres nodos intermedios.
+
+La API ofrece `getN(xi,eta)`, `getJ(xi,eta)`, `getB(xi,eta)`, `getC(xi,eta)`, `getH(xi,eta)` (derivadas cartesianas xx, xy, yy), `getD()`, `getK()` y `getM(rho,lumped=False)`. La masa es elemental; el análisis global sigue siendo estático.
+
+El postprocesador evalúa N y B directamente en los centroides de subdivisiones gráficas en el dominio natural. La geometría de esas subdivisiones utiliza las funciones cuadráticas, incluso en la vista deformada. No hay promediado nodal ni suavizado de esfuerzos. La densidad de energía se evalúa puntualmente; la energía total se muestra por elemento. El campo gráfico es una aproximación por muestras, no una interpolación de esfuerzos nodales.

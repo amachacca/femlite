@@ -34,7 +34,8 @@ class TestDocument(unittest.TestCase):
         self.assertGreaterEqual(ax.get_ylim()[1],6)
         self.assertFalse(ax.axison)
         self.assertTrue(CST.available)
-        self.assertTrue(all(not o.available for o in OPTIONS[1:]))
+        self.assertTrue(OPTIONS[1].available)
+        self.assertTrue(all(not o.available for o in OPTIONS[2:]))
 
 
 @unittest.skipIf(gmsh is None, "Install femlite[app] to test Gmsh.")
@@ -85,3 +86,23 @@ class TestMeshAnalysis(unittest.TestCase):
         m=generate(self.doc,MeshConfig(max_size=.5,order=2))
         self.assertEqual({typ for _,typ,_ in m.cells},{9})
         self.assertTrue(all(len(row)==3 for rows in m.edges.values() for row in rows))
+
+
+    def test_t6_analysis(self):
+        c=Controller(self.doc)
+        mesh=c.mesh_model(MeshConfig(max_size=.5),OPTIONS[1])
+        self.assertTrue(c.can_solve(OPTIONS[1]))
+        self.assertEqual({typ for _,typ,_ in mesh.cells},{9})
+        for mode in ("plane_stress","plane_strain"):
+            self.doc["material"]["mode"]=mode
+            model=c.run(OPTIONS[1],"python")
+            self.assertAlmostEqual(sum(e.A for e in model.elements.values()),20.88,places=8)
+            np.testing.assert_allclose(model.F.reshape(-1,2).sum(0),[150000,-350280],atol=1e-6)
+            np.testing.assert_allclose((model.F+model.R).reshape(-1,2).sum(0),0,atol=1e-5)
+            for n,xy in model.nodes.items():
+                if np.isclose(xy[1],0):
+                    np.testing.assert_allclose(model.disp(n),0,atol=1e-12)
+        session=PlotSession(model)
+        for q in (None,*session.options):
+            session.render(q,q is None,deform=True)
+            session.figure.canvas.draw()

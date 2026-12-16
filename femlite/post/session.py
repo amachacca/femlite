@@ -19,6 +19,7 @@ LABELS = {
     ("strain", "zz"): "Deformación εz",
     ("von_mises", None): "Von Mises",
     ("energy", None): "Energía de deformación",
+    ("energy_density", None): "Densidad de energía",
     ("reaction", None): "Reacciones",
     ("internal_force", None): "Fuerzas internas nodales",
     ("end_force", None): "Fuerzas de extremo",

@@ -1,7 +1,8 @@
 """Public postprocessing API."""
 from .registry import PlotRegistry
 from .cst import plot as plot_cst, draw as draw_cst
-from ..elements import CST
+from .t6 import plot as plot_t6, draw as draw_t6
+from ..elements import CST, T6
 
 plot_registry = PlotRegistry()
 CST_QUANTITIES = (
@@ -14,6 +15,7 @@ CST_QUANTITIES = (
     ("equivalent_load", None),
 )
 plot_registry.register(CST, plot_cst, CST_QUANTITIES, draw=draw_cst)
+plot_registry.register(T6, plot_t6, CST_QUANTITIES + (("energy_density",None),), draw=draw_t6)
 
 
 def plot(model, what="mesh", component=None, **kwargs):
@@ -39,3 +41,4 @@ def export(model, directory, **kwargs):
     from .session import PlotSession
     session = PlotSession(model, **kwargs)
     return session.export(directory)
+
