@@ -1,9 +1,13 @@
-"""Desktop application. Geometry / mesh first, results after a valid analysis."""
-import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+"""Qt desktop application; one canvas and a serial background computation worker."""
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QTabWidget, QRadioButton, QButtonGroup, QCheckBox, QFileDialog, QMessageBox,
+)
 from matplotlib.figure import Figure
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from femlite.post.session import PlotSession, LABELS
 from femlite.post.viewport import Navigation
 from .controller import Controller
@@ -11,285 +15,394 @@ from .document import read_document
 from .elements import OPTIONS
 from .meshing import MeshConfig, ALGORITHMS
 from .preview import draw_preview
+from .controls import apply_theme, SilentScroll, SizeControl, ComboBox, SpinBox, DoubleSpinBox
+from .settings import mesh_sizes
 
 
-class Application:
-    def __init__(self, doc, root=None):
-        self.root = root or tk.Tk()
+def panel_body(scroll):
+    body = QWidget(objectName="scrollBody")
+    layout = QVBoxLayout(body)
+    layout.setContentsMargins(15, 14, 15, 14)
+    layout.setSpacing(7)
+    scroll.setWidget(body)
+    return layout
+
+
+def label(layout, value, name=None):
+    widget = QLabel(value)
+    if name:
+        widget.setObjectName(name)
+    widget.setWordWrap(True)
+    layout.addWidget(widget)
+    return widget
+
+
+class Application(QMainWindow):
+    """The document, discretization, and solution have independent lifetimes."""
+    def __init__(self, doc):
+        super().__init__()
+        apply_theme(QApplication.instance())
         self.controller = Controller(doc)
         self.session = None
-        self.busy = False
-        self.root.title("FEMLite · " + doc.get("name","Análisis"))
-        self.root.geometry("1250x820")
-        self.root.minsize(760,480)
-        self.root.configure(background="white")
-        style = ttk.Style(self.root)
-        style.theme_use("clam")
-        style.configure("TFrame", background="#f4f6f9")
-        style.configure("TLabel", background="#f4f6f9", foreground="#243247")
-        style.configure("TRadiobutton", background="#f4f6f9", padding=3)
-        style.configure("TCheckbutton", background="#f4f6f9", padding=3)
-        style.configure("Header.TFrame",background="white")
-        style.configure("Header.TLabel",background="white",foreground="#172b4d")
-        style.configure("Accent.TButton", background="#2563eb", foreground="white", padding=(12,7))
-        style.map("Accent.TButton", background=[("disabled","#cbd5e1"),("active","#1d4ed8")],
-                  foreground=[("disabled","#64748b")])
-        self.root.grid_columnconfigure(1,weight=1)
-        self.root.grid_rowconfigure(1,weight=1)
-        header = ttk.Frame(self.root,style="Header.TFrame",padding=(8,6))
-        header.grid(row=0,column=0,columnspan=2,sticky="ew")
-        self.toggle = ttk.Button(header,text="☰  Contraer",command=self.toggle_panel)
-        self.toggle.pack(side="left")
-        self.caption = tk.StringVar(value=doc.get("name","Modelo"))
-        ttk.Label(header,textvariable=self.caption,style="Header.TLabel",
-                  font=("TkDefaultFont",12,"bold")).pack(side="left",padx=12)
-        self.run_button = ttk.Button(header,text="▶  Ejecutar análisis",style="Accent.TButton",command=self.run)
-        self.run_button.pack(side="right")
-        self.panel = ttk.Frame(self.root,width=300)
-        self.panel.grid(row=1,column=0,sticky="ns")
-        self.panel.pack_propagate(False)
-        self.panel_visible = True
-        self.tabs = ttk.Notebook(self.panel)
-        self.tabs.pack(fill="both",expand=True)
-        self.model_tab = ttk.Frame(self.tabs,padding=12)
-        self.result_tab = ttk.Frame(self.tabs,padding=10)
-        self.tabs.add(self.model_tab,text="Modelo")
-        self.tabs.add(self.result_tab,text="Resultados",state="disabled")
-        self.tabs.bind("<<NotebookTabChanged>>", self.tab_changed)
+        self._revision = 0
+        self._future = None
+        self._pending = False
+        self._executor = ThreadPoolExecutor(max_workers=1)
+        self._debounce = QTimer(self, singleShot=True, interval=300)
+        self._debounce.timeout.connect(self.generate_mesh)
+        self._poll = QTimer(self, interval=40)
+        self._poll.timeout.connect(self._finish_job)
+        self.resize(1250, 820)
+        self.setMinimumSize(760, 480)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        main = QVBoxLayout(central)
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
+        header = QWidget(objectName="header")
+        top = QHBoxLayout(header)
+        top.setContentsMargins(12, 8, 12, 8)
+        self.toggle = QPushButton("☰  Contraer")
+        self.toggle.clicked.connect(self.toggle_panel)
+        top.addWidget(self.toggle)
+        self.caption = QLabel(objectName="title")
+        top.addWidget(self.caption, 1)
+        self.run_button = QPushButton("Ejecutar análisis", objectName="primary")
+        self.run_button.clicked.connect(self.run)
+        top.addWidget(self.run_button)
+        main.addWidget(header)
+
+        middle = QHBoxLayout()
+        middle.setSpacing(0)
+        self.panel = QWidget(objectName="side")
+        self.panel.setFixedWidth(323)
+        side = QVBoxLayout(self.panel)
+        side.setContentsMargins(0, 0, 0, 0)
+        self.tabs = QTabWidget()
+        side.addWidget(self.tabs)
+        self.model_tab, self.result_tab = SilentScroll(), SilentScroll()
+        self.tabs.addTab(self.model_tab, "Modelo")
+        self.tabs.addTab(self.result_tab, "Resultados")
+        self.tabs.setTabEnabled(1, False)
+        middle.addWidget(self.panel)
+
+        self.figure = Figure(figsize=(8, 6), facecolor="white")
+        self.canvas = FigureCanvasQTAgg(self.figure)
+        self.canvas.setCursor(Qt.CursorShape.CrossCursor)
+        middle.addWidget(self.canvas, 1)
+        main.addLayout(middle, 1)
+        status = QWidget(objectName="status")
+        bar = QHBoxLayout(status)
+        bar.setContentsMargins(12, 5, 12, 5)
+        self.status = QLabel()
+        self.coords = QLabel("X: —   Y: —")
+        bar.addWidget(self.status, 1)
+        bar.addWidget(self.coords)
+        main.addWidget(status)
+        self.navigation = Navigation(self.canvas, self.coordinates)
         self.build_model_controls()
-        figure = Figure(figsize=(8,6))
-        self.figure = figure
-        canvas_area = ttk.Frame(self.root,style="Header.TFrame")
-        canvas_area.grid(row=1,column=1,sticky="nsew")
-        self.canvas = FigureCanvasTkAgg(figure,master=canvas_area)
-        self.canvas.get_tk_widget().configure(highlightthickness=0,borderwidth=0,cursor="crosshair")
-        self.canvas.get_tk_widget().pack(fill="both",expand=True)
-        bar = tk.Frame(self.root,bg="#e5edf6",padx=9,pady=4)
-        bar.grid(row=2,column=0,columnspan=2,sticky="ew")
-        self.status = tk.StringVar()
-        self.coords = tk.StringVar(value="X: —   Y: —")
-        tk.Label(bar,textvariable=self.status,bg="#e5edf6",fg="#25364c").pack(side="left")
-        tk.Label(bar,textvariable=self.coords,bg="#e5edf6",fg="#25364c").pack(side="right")
-        self.navigation = Navigation(self.canvas,self.coordinates)
-        self.family_changed()
-        self.root.after_idle(self.navigation.resize)
+        self.tabs.currentChanged.connect(self.tab_changed)
+        self._reset_document(doc)
+        self._poll.start()
+
+    @property
+    def busy(self):
+        return self._future is not None
 
     def build_model_controls(self):
-        scroll = tk.Canvas(self.model_tab, highlightthickness=0, bg="#f4f6f9")
-        bar = ttk.Scrollbar(self.model_tab, orient="vertical", command=scroll.yview)
-        scroll.configure(yscrollcommand=bar.set)
-        bar.pack(side="right", fill="y")
-        scroll.pack(side="left", fill="both", expand=True)
-        p = ttk.Frame(scroll)
-        win = scroll.create_window((0,0), window=p, anchor="nw")
-        p.bind("<Configure>", lambda e: scroll.configure(scrollregion=scroll.bbox("all")))
-        scroll.bind("<Configure>", lambda e: scroll.itemconfigure(win, width=e.width))
-        ttk.Label(p,text="Geometría y cargas",font=("TkDefaultFont",11,"bold")).pack(anchor="w")
-        ttk.Button(p,text="Abrir modelo JSON…",command=self.open_json).pack(fill="x",pady=(5,12))
-        ttk.Separator(p).pack(fill="x",pady=5)
-        ttk.Label(p,text="Familia de malla",font=("TkDefaultFont",11,"bold")).pack(anchor="w")
-        self.family = tk.StringVar(value="triangle")
-        for key,text in (("triangle","Triangular"),("quad","Cuadrilateral")):
-            ttk.Radiobutton(p,text=text,value=key,variable=self.family,command=self.family_changed).pack(anchor="w")
-        self.algorithm = tk.StringVar()
-        ttk.Label(p,text="Algoritmo Gmsh").pack(anchor="w",pady=(8,2))
-        self.algorithm_box = ttk.Combobox(p,textvariable=self.algorithm,state="readonly")
-        self.algorithm_box.pack(fill="x")
-        self.algorithm_box.bind("<<ComboboxSelected>>",lambda e:self.invalidate())
-        self.size_min = tk.StringVar(value="0.15")
-        self.size_max = tk.StringVar(value="0.25")
-        self.smoothing = tk.StringVar(value="5")
-        for text,var in (("Tamaño mínimo",self.size_min),("Tamaño máximo",self.size_max),
-                         ("Iteraciones de suavizado",self.smoothing)):
-            ttk.Label(p,text=text).pack(anchor="w",pady=(7,1))
-            ttk.Entry(p,textvariable=var).pack(fill="x")
-            var.trace_add("write",lambda *args:self.invalidate())
-        self.mesh_hint = tk.StringVar()
-        ttk.Label(p,textvariable=self.mesh_hint,wraplength=262).pack(anchor="w",pady=5)
-        ttk.Separator(p).pack(fill="x",pady=7)
-        ttk.Label(p,text="Elemento finito",font=("TkDefaultFont",11,"bold")).pack(anchor="w")
-        self.element = tk.StringVar()
+        p = panel_body(self.model_tab)
+        label(p, "Geometría y cargas", "section")
+        self.open_button = QPushButton("Abrir modelo JSON…")
+        self.open_button.clicked.connect(self.open_json)
+        p.addWidget(self.open_button)
+        p.addSpacing(8)
+        label(p, "Familia de malla", "section")
+        self.family_group = QButtonGroup(self)
+        self.families = {}
+        for key, title in (("triangle", "Triangular"), ("quad", "Cuadrilateral")):
+            radio = QRadioButton(title)
+            self.family_group.addButton(radio)
+            self.families[key] = radio
+            p.addWidget(radio)
+        self.families["triangle"].setChecked(True)
+        self.family_group.buttonToggled.connect(lambda b, on: self.family_changed() if on else None)
+        label(p, "Algoritmo Gmsh")
+        self.algorithm = ComboBox()
+        p.addWidget(self.algorithm)
+        self.algorithm.currentTextChanged.connect(lambda _: self.invalidate())
+        label(p, "Tamaño mínimo")
+        self.size_min = SizeControl()
+        p.addWidget(self.size_min)
+        label(p, "Tamaño máximo")
+        self.size_max = SizeControl()
+        p.addWidget(self.size_max)
+        self.size_min.changed.connect(lambda v: self.size_changed(True, v))
+        self.size_max.changed.connect(lambda v: self.size_changed(False, v))
+        label(p, "Iteraciones de suavizado")
+        self.smoothing = SpinBox()
+        self.smoothing.setRange(0, 100)
+        self.smoothing.setValue(5)
+        self.smoothing.setKeyboardTracking(False)
+        self.smoothing.valueChanged.connect(lambda _: self.invalidate())
+        p.addWidget(self.smoothing)
+        p.addSpacing(7)
+        label(p, "Elemento finito", "section")
+        self.element_group = QButtonGroup(self)
+        self.element_group.buttonToggled.connect(lambda b, on: self.invalidate() if on else None)
+        self.elements = QWidget()
+        self.element_layout = QVBoxLayout(self.elements)
+        self.element_layout.setContentsMargins(0, 0, 0, 0)
+        self.element_layout.setSpacing(4)
+        p.addWidget(self.elements)
         self.radios = {}
-        for option in OPTIONS:
-            radio = ttk.Radiobutton(p,text=option.label + ("" if option.available else " · pendiente"),
-                                    variable=self.element,value=option.key,command=self.invalidate)
-            radio.pack(anchor="w")
-            self.radios[option.key] = radio
-        self.mesh_button = ttk.Button(p,text="Generar malla",command=self.generate_mesh)
-        self.mesh_button.pack(fill="x",pady=(10,4))
-        ttk.Label(p,text="Rueda: zoom · Arrastre: pan\nDoble clic: ajustar vista",wraplength=260).pack(anchor="w",pady=4)
+        self.element_hint = label(p, "", "hint")
+        p.addSpacing(7)
+        self.auto_mesh = QCheckBox("Mallado automático")
+        self.auto_mesh.setChecked(True)
+        self.auto_mesh.toggled.connect(self.auto_changed)
+        p.addWidget(self.auto_mesh)
+        self.mesh_button = QPushButton("Generar malla")
+        self.mesh_button.clicked.connect(self.generate_mesh)
+        p.addWidget(self.mesh_button)
+        label(p, "Rueda: zoom · Arrastre: pan\nDoble clic: ajustar vista", "hint")
+        p.addStretch(1)
+
+    def family(self):
+        return next(k for k, b in self.families.items() if b.isChecked())
 
     def option(self):
-        return next((o for o in OPTIONS if o.key==self.element.get()),None)
+        return next((o for o in OPTIONS if o.key in self.radios
+                     and self.radios[o.key].isChecked()), None)
 
-    def family_changed(self):
-        family = self.family.get()
-        choices = tuple(ALGORITHMS[family])
-        self.algorithm_box.configure(values=choices)
-        self.algorithm.set(choices[0])
-        allowed = [o for o in OPTIONS if o.family==family and o.available]
-        self.element.set(allowed[0].key if allowed else "")
-        for o in OPTIONS:
-            self.radios[o.key].configure(state="normal" if o in allowed else "disabled")
-        self.mesh_hint.set("Malla lineal; el orden sigue el elemento elegido." if family=="triangle" else
-                           "Recombinación y subdivisión a cuadriláteros. El tamaño es orientativo.")
+    def family_changed(self, invalidate=True):
+        family = self.family()
+        self.algorithm.blockSignals(True)
+        self.algorithm.clear()
+        self.algorithm.addItems(list(ALGORITHMS[family]))
+        self.algorithm.blockSignals(False)
+        self.element_group.blockSignals(True)
+        for radio in self.radios.values():
+            self.element_group.removeButton(radio)
+            self.element_layout.removeWidget(radio)
+            radio.setParent(None)
+            radio.deleteLater()
+        self.radios = {}
+        for option in OPTIONS:
+            if option.family == family and option.available:
+                b = QRadioButton(option.label)
+                self.radios[option.key] = b
+                self.element_group.addButton(b)
+                self.element_layout.addWidget(b)
+        if self.radios:
+            next(iter(self.radios.values())).setChecked(True)
+        self.element_group.blockSignals(False)
+        self.element_hint.setText("" if self.radios else "Sin elementos de cálculo compatibles con esta malla.")
+        self.element_hint.setVisible(not self.radios)
+        if invalidate:
+            self.invalidate()
+
+    def size_changed(self, minimum, value):
+        other = self.size_max if minimum else self.size_min
+        if (minimum and value > other.value()) or (not minimum and value < other.value()):
+            other.blockSignals(True)
+            other.set_value(value)
+            other.blockSignals(False)
         self.invalidate()
 
-    def invalidate(self):
-        if not hasattr(self,"canvas"):
-            return
+    def _reset_document(self, doc):
+        lo, hi, slider_lo, slider_hi = mesh_sizes(doc)
+        self.controller = Controller(doc)
+        for control, value in ((self.size_min, lo), (self.size_max, hi)):
+            control.configure(slider_lo, slider_hi, value)
+        self.family_changed(invalidate=False)
+        self.setWindowTitle("FEMLite · " + doc.get("name", "Modelo"))
+        self.invalidate(redraw=True)
+        self.navigation.fit()
+
+    def auto_changed(self, enabled):
+        self._debounce.stop()
+        self._pending = False
+        if enabled and self.controller.mesh is None:
+            self._debounce.start()
+            self.status.setText("Preparando mallado automático…")
+        elif not enabled and self.controller.mesh is None and not self.busy:
+            self.status.setText("Geometría cargada · Genera la malla")
+        self.update_buttons()
+
+    def invalidate(self, redraw=False):
+        self._revision += 1
+        self._pending = False
+        redraw = redraw or self.controller.mesh is not None or self.session is not None
         self.controller.invalidate()
         self.session = None
-        self.tabs.tab(self.result_tab,state="disabled")
-        self.tabs.select(self.model_tab)
-        self.preview()
-        self.update_run()
+        self.tabs.setCurrentIndex(0)
+        self.tabs.setTabEnabled(1, False)
+        if redraw:
+            self.preview(preserve=True)
+        self._debounce.stop()
+        if self.auto_mesh.isChecked():
+            self._debounce.start()
+            self.status.setText("Preparando mallado automático…")
+        else:
+            self.status.setText("Geometría cargada · Genera la malla")
+        self.update_buttons()
 
-    def update_run(self):
-        self.run_button.configure(state="normal" if not self.busy and self.controller.can_solve(self.option()) else "disabled")
+    def update_buttons(self):
+        self.run_button.setEnabled(not self.busy and self.controller.can_solve(self.option()))
+        self.mesh_button.setEnabled(not self.auto_mesh.isChecked() and not self.busy)
 
-    def preview(self):
-        ax = draw_preview(self.figure,self.controller.document,self.controller.mesh)
-        self.navigation.attach(ax)
-        self.caption.set(self.controller.document.get("name","Modelo"))
+    def preview(self, preserve=False):
+        ax = draw_preview(self.figure, self.controller.document, self.controller.mesh)
+        self.navigation.attach(ax, preserve=preserve)
+        self.caption.setText(self.controller.document.get("name", "Modelo"))
         mesh = self.controller.mesh
-        self.status.set(f"{len(mesh.nodes)} nodos | {len(mesh.cells)} elementos" if mesh else
-                        "Geometría cargada · Genera la malla")
+        status = (f"{len(mesh.nodes)} nodos | {len(mesh.cells)} elementos" if mesh
+                  else "Geometría cargada · Genera la malla")
+        if mesh and not self.controller.can_solve(self.option()):
+            status += " | Sin elemento de cálculo compatible"
+        self.status.setText(status)
         self.canvas.draw_idle()
 
     def generate_mesh(self):
         if self.busy:
+            self._pending = True
             return
-        self.busy = True
-        self.invalidate()
-        self.mesh_button.configure(state="disabled")
-        self.status.set("Generando malla con Gmsh…")
-        self.root.update_idletasks()
+        config = MeshConfig(self.family(), self.size_min.value(), self.size_max.value(),
+                            self.algorithm.currentText(), self.smoothing.value())
+        worker = Controller(self.controller.document)
+        self._start_job("mesh", worker.mesh_model, config, self.option())
+
+    def _start_job(self, kind, fn, *args):
+        self._job_kind, self._job_revision = kind, self._revision
+        self._pending = False
+        self._future = self._executor.submit(fn, *args)
+        self.status.setText("Generando malla con Gmsh…" if kind == "mesh"
+                            else "Ensamblando y resolviendo…")
+        self.update_buttons()
+
+    def _finish_job(self):
+        if not self.busy or not self._future.done():
+            return
+        future, kind = self._future, self._job_kind
+        current = self._job_revision == self._revision
+        self._future = None
         try:
-            config = MeshConfig(self.family.get(),float(self.size_min.get()),float(self.size_max.get()),
-                                self.algorithm.get(),int(self.smoothing.get()))
-            self.controller.mesh_model(config,self.option())
-            self.preview()
-            if not self.controller.can_solve(self.option()):
-                self.status.set(self.status.get()+" | Sin elemento de cálculo compatible")
+            value = future.result()
+            if current:
+                if kind == "mesh":
+                    self.controller.mesh = value
+                    self.controller.model = None
+                    self.preview(preserve=True)
+                else:
+                    self.controller.model = value
+                    self.show_solution(value)
         except Exception as exc:
-            messagebox.showerror("Mallado",str(exc),parent=self.root)
-            self.preview()
-        finally:
-            self.busy = False
-            self.mesh_button.configure(state="normal")
-            self.update_run()
+            if current:
+                self.status.setText(str(exc))
+                if kind == "solve" or not self.auto_mesh.isChecked():
+                    QMessageBox.warning(self, "FEMLite", str(exc))
+        if not current and self._pending:
+            self._pending = False
+            self.generate_mesh()
+        self.update_buttons()
 
     def run(self):
-        if not self.controller.can_solve(self.option()) or self.busy:
+        if self.busy or not self.controller.can_solve(self.option()):
             return
-        self.busy=True
-        self.update_run()
-        self.mesh_button.configure(state="disabled")
-        self.tabs.tab(self.result_tab,state="disabled")
-        self.tabs.select(self.model_tab)
-        self.session=None
-        self.status.set("Ensamblando y resolviendo…")
-        self.root.update_idletasks()
-        try:
-            model=self.controller.run(self.option())
-            span=max(np.ptp(np.array(list(model.nodes.values())),axis=0).max(),1e-12)
-            umax=np.linalg.norm(model.U.reshape(-1,2),axis=1).max()
-            self.session=PlotSession(model,figure=self.figure,scale=.05*span/umax if umax else 1.)
-            self.build_results()
-            self.tabs.tab(self.result_tab,state="normal")
-            self.tabs.select(self.result_tab)
-            self.render_result()
-        except Exception as exc:
-            self.session=None
-            self.tabs.tab(self.result_tab,state="disabled")
-            messagebox.showerror("Análisis",str(exc),parent=self.root)
-            self.preview()
-        finally:
-            self.busy=False
-            self.mesh_button.configure(state="normal")
-            self.update_run()
+        self.tabs.setCurrentIndex(0)
+        self.tabs.setTabEnabled(1, False)
+        self.session = None
+        worker = Controller(self.controller.document)
+        worker.mesh = self.controller.mesh
+        self._start_job("solve", worker.run, self.option())
+
+    def show_solution(self, model):
+        span = max(np.ptp(np.array(list(model.nodes.values())), axis=0).max(), 1e-12)
+        umax = np.linalg.norm(model.U.reshape(-1, 2), axis=1).max()
+        self.session = PlotSession(model, figure=self.figure, scale=.05*span/umax if umax else 1.)
+        self.build_results()
+        self.tabs.setTabEnabled(1, True)
+        self.tabs.setCurrentIndex(1)
 
     def build_results(self):
-        for w in self.result_tab.winfo_children():
-            w.destroy()
-        scroll=tk.Canvas(self.result_tab,highlightthickness=0,bg="#f4f6f9")
-        bar=ttk.Scrollbar(self.result_tab,orient="vertical",command=scroll.yview)
-        scroll.configure(yscrollcommand=bar.set)
-        bar.pack(side="right",fill="y")
-        scroll.pack(side="left",fill="both",expand=True)
-        p=ttk.Frame(scroll)
-        win=scroll.create_window((0,0),window=p,anchor="nw")
-        p.bind("<Configure>",lambda e:scroll.configure(scrollregion=scroll.bbox("all")))
-        scroll.bind("<Configure>",lambda e:scroll.itemconfigure(win,width=e.width))
-        self.overlay=tk.BooleanVar(value=True)
-        ttk.Checkbutton(p,text="Modelo: malla, apoyos y cargas",variable=self.overlay,
-                        command=self.render_result).pack(anchor="w")
-        ttk.Separator(p).pack(fill="x",pady=8)
-        self.result=tk.StringVar(value="model")
-        self.result_options={"model":None}
-        ttk.Radiobutton(p,text="Solo modelo",value="model",variable=self.result,command=self.render_result).pack(anchor="w")
-        for i,q in enumerate(self.session.options):
-            key=str(i)
-            self.result_options[key]=q
-            ttk.Radiobutton(p,text=LABELS.get(q," ".join(v for v in q if v)),
-                            value=key,variable=self.result,command=self.render_result).pack(anchor="w")
-        ttk.Label(p,text="Escala de deformada").pack(anchor="w",pady=(8,2))
-        self.scale=tk.StringVar(value=f"{self.session.scale:.6g}")
-        entry=ttk.Entry(p,textvariable=self.scale)
-        entry.pack(fill="x")
-        entry.bind("<Return>",lambda e:self.render_result())
-        ttk.Button(p,text="Aplicar escala",command=self.render_result).pack(anchor="w",pady=4)
+        old = self.result_tab.takeWidget()
+        if old:
+            old.deleteLater()
+        p = panel_body(self.result_tab)
+        label(p, "Visualización", "section")
+        self.deformed = QCheckBox("Mostrar en estado deformado")
+        p.addWidget(self.deformed)
+        label(p, "Escala de deformada")
+        self.scale = DoubleSpinBox()
+        self.scale.setDecimals(6)
+        self.scale.setRange(0., 1e15)
+        self.scale.setKeyboardTracking(False)
+        self.scale.setValue(self.session.scale)
+        self.scale.setEnabled(False)
+        p.addWidget(self.scale)
+        p.addSpacing(9)
+        label(p, "Resultados", "section")
+        self.result_group = QButtonGroup(self.result_tab.widget())
+        self.result_options = {}
+        for q in (None, *(v for v in self.session.options if v[0] != "deformed")):
+            b = QRadioButton("Modelo (malla, apoyos, cargas)" if q is None
+                             else LABELS.get(q, " ".join(v for v in q if v)))
+            self.result_group.addButton(b)
+            self.result_options[b] = q
+            p.addWidget(b)
+            if q is None:
+                b.setChecked(True)
+        p.addStretch(1)
+        self.result_group.buttonToggled.connect(lambda b, on: self.render_result() if on else None)
+        self.scale.valueChanged.connect(lambda _: self.render_result())
+        self.deformed.toggled.connect(self.deformation_changed)
+
+    def deformation_changed(self, on):
+        self.scale.setEnabled(on)
+        self.render_result()
 
     def render_result(self):
         if self.session is None:
             return
         try:
-            factor=float(self.scale.get())
-            if not np.isfinite(factor):
-                raise ValueError("Escala no finita.")
-            self.session.scale=factor
-            q=self.result_options[self.result.get()]
-            _,ax=self.session.render(q,self.overlay.get())
-            self.navigation.attach(ax)
-            name=LABELS.get(q,"Modelo" if self.overlay.get() else "Sin selección")
-            self.caption.set(name)
-            m=self.session.model
-            self.status.set(f"{len(m.nodes)} nodos | {len(m.elements)} elementos | {m.solver_used} | {name}")
+            self.session.scale = self.scale.value()
+            q = self.result_options[self.result_group.checkedButton()]
+            _, ax = self.session.render(q, model_visible=q is None, deform=self.deformed.isChecked())
+            self.navigation.attach(ax, preserve=True)
+            name = LABELS.get(q, "Modelo")
+            self.caption.setText(name)
+            m = self.session.model
+            state = "Deformado" if self.deformed.isChecked() else "No deformado"
+            self.status.setText(f"{len(m.nodes)} nodos | {len(m.elements)} elementos | {m.solver_used} | {state}")
             self.canvas.draw_idle()
         except Exception as exc:
-            self.status.set(str(exc))
+            self.status.setText(str(exc))
 
-    def tab_changed(self,event=None):
-        if not hasattr(self,"canvas") or self.busy:
-            return
-        if self.tabs.select()==str(self.result_tab) and self.session:
+    def tab_changed(self, index):
+        if index == 1 and self.session:
             self.render_result()
-        elif self.tabs.select()==str(self.model_tab):
-            self.preview()
+        elif index == 0:
+            self.preview(preserve=True)
 
     def open_json(self):
-        if self.busy:
-            return
-        path=filedialog.askopenfilename(filetypes=[("Modelo JSON","*.json")],parent=self.root)
+        path, _ = QFileDialog.getOpenFileName(self, "Abrir modelo", "", "Modelo JSON (*.json)")
         if path:
             try:
-                self.controller=Controller(read_document(path))
-                self.invalidate()
-                self.root.title("FEMLite · "+self.controller.document.get("name","Modelo"))
+                self._reset_document(read_document(path))
             except Exception as exc:
-                messagebox.showerror("Modelo JSON",str(exc),parent=self.root)
+                QMessageBox.warning(self, "Modelo JSON", str(exc))
 
     def toggle_panel(self):
-        self.panel_visible=not self.panel_visible
-        if self.panel_visible:
-            self.panel.grid()
-        else:
-            self.panel.grid_remove()
-        self.toggle.configure(text="☰  Contraer" if self.panel_visible else "☰  Expandir")
+        visible = self.panel.isHidden()
+        self.panel.setVisible(visible)
+        self.toggle.setText("☰  Contraer" if visible else "☰  Expandir")
 
-    def coordinates(self,x,y):
-        self.coords.set("X: —   Y: —" if x is None else f"X: {x:.5g}   Y: {y:.5g}")
+    def coordinates(self, x, y):
+        self.coords.setText("X: —   Y: —" if x is None else f"X: {x:.5g}   Y: {y:.5g}")
 
-    def mainloop(self):
-        self.root.mainloop()
+    def closeEvent(self, event):
+        self._debounce.stop()
+        self._poll.stop()
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        super().closeEvent(event)

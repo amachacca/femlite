@@ -1,10 +1,10 @@
-# FemLite 0.4.0
+# FemLite 0.4.1
 
 Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas.
 
 ## Aplicación de escritorio
 
-Instala el motor y las dependencias de mallado:
+Instala el motor, Gmsh y la interfaz Qt:
 
 ```bash
 python -m pip install -e ".[app]"
@@ -13,7 +13,7 @@ python -m femlite_app --json models/muros_acoplados.json
 
 También se puede ejecutar `femlite-app --json models/muros_acoplados.json` desde la consola. Sin argumentos se abre el modelo de referencia si se ejecuta desde la raíz del repositorio, o se solicita un archivo JSON.
 
-La interfaz usa Tkinter (en Windows, instala Python con Tcl/Tk). En Linux puede requerir python3-tk y las bibliotecas de sistema de Gmsh, como libGLU.
+La aplicación usa PySide6 (Qt 6) y un único lienzo Matplotlib. En Linux puede requerir las bibliotecas de sistema de Gmsh, como libGLU. La dependencia Qt se instala con el extra `[app]`.
 
 El motor puede instalarse de forma independiente mediante `python -m pip install .`. NumPy, SciPy y Matplotlib son las dependencias base. Opcionalmente, con SuiteSparse/CHOLMOD instalado, usa `python -m pip install ".[cholmod]"` para el solucionador de alto rendimiento.
 
@@ -21,10 +21,10 @@ El motor puede instalarse de forma independiente mediante `python -m pip install
 
 1. Abrir un modelo JSON. Se muestra la geometría, apoyos y cargas.
 2. En **Modelo**, elegir la familia triangular o cuadrilateral, el algoritmo Gmsh, los tamaños mínimo y máximo de referencia y las iteraciones de suavizado.
-3. Elegir un elemento finito compatible mediante los botones de selección. La formulación y el adaptador gráfico deben estar registrados para habilitarlo.
-4. Pulsar **Generar malla**. El programa conserva la conectividad de las aristas geométricas para aplicar las condiciones de frontera independientemente de la discretización.
+3. Elegir un elemento finito compatible mediante los botones de selección. Solo se muestran elementos cuya formulación y adaptador gráfico estén registrados.
+4. El **Mallado automático** viene activado: la malla se regenera en segundo plano 300 ms después del último cambio. Los tamaños iniciales se calculan a partir de la geometría y se pueden ajustar con deslizadores o con los campos numéricos adyacentes. Si se desactiva el modo automático, pulsa **Generar malla**. La conectividad de las aristas conserva las condiciones de frontera independientemente de la discretización.
 5. Pulsar **Ejecutar análisis**, arriba a la derecha. Se ensambla y resuelve usando FEMLite y se habilita la pestaña **Resultados**.
-6. Elegir un resultado. Puede superponerse el modelo mediante su casilla. Zoom con la rueda, pan arrastrando y doble clic para ajustar la vista.
+6. Elegir **Modelo** o un resultado (selección exclusiva). La casilla **Mostrar en estado deformado** cambia la geometría representada, no los valores calculados. Ajusta la escala de deformada si lo necesitas. Zoom con la rueda, pan arrastrando y doble clic para ajustar la vista.
 
 El CST es el único elemento de análisis implementado. Las mallas cuadriláteras se pueden generar e inspeccionar, pero el análisis correspondiente permanece deshabilitado hasta implementar Q4 u otro elemento compatible. Los tamaños Gmsh son objetivos de discretización, no garantías estrictas del tamaño final de cada celda; la recombinación y subdivisión pueden reducirlos.
 
@@ -142,7 +142,7 @@ model.solve()
 model.view(scale=100)
 ```
 
-El visualizador de escritorio usa Tkinter y un único lienzo de Matplotlib. La casilla **Modelo** reúne geometría, malla, restricciones y cargas externas. Puede activarse junto a un resultado. La geometría de referencia permanece sin deformar cuando se superpone con la deformada. Las cargas concentradas y las cargas distribuidas equivalentes se distinguen por color; sus flechas utilizan escalas gráficas independientes.
+El visualizador independiente de la API `model.view()` usa Tkinter y un único lienzo de Matplotlib. La casilla **Modelo** reúne geometría, malla, restricciones y cargas externas. Puede activarse junto a un resultado. La geometría de referencia permanece sin deformar cuando se superpone con la deformada. Las cargas concentradas y las cargas distribuidas equivalentes se distinguen por color; sus flechas utilizan escalas gráficas independientes.
 
 Las demás casillas son mutuamente excluyentes: al activar un resultado se desactiva el anterior. Se incluyen las dos componentes de desplazamiento, la forma deformada, las cuatro componentes de esfuerzo, las cuatro de deformación, von Mises, energía, reacciones y fuerzas internas/de extremo. La interfaz clara tiene un panel lateral plegable, barra de estado con coordenadas cartesianas en tiempo real, y un lienzo sin ejes ni marco. La barra de color horizontal muestra los valores encima. Usa la rueda del ratón para hacer zoom centrado en el cursor, arrastra con el botón izquierdo o central para desplazar la vista y pulsa dos veces o usa Ajustar vista para encuadrar el dominio completo. Las reacciones conservan el encuadre del modelo incluso si se oculta la malla. Se conserva la escala geométrica en ambas direcciones al cambiar el tamaño de la ventana. También permite ajustar la escala de la deformada y guardar la vista como PNG.
 
@@ -185,7 +185,9 @@ femlite_app/
     analysis.py         Conversión a modelo FEMLite
     controller.py       Estado de mallado y análisis
     preview.py          Geometría y malla sin resolver
-    window.py           Interfaz con pestañas
+    controls.py         Tema y controles Qt reutilizables
+    settings.py         Tamaños iniciales según la geometría
+    window.py           Interfaz Qt con pestañas
     __main__.py         Entrada de consola
 models/
     muros_acoplados.json  Modelo de referencia
@@ -220,6 +222,7 @@ python -m unittest discover -s tests -v
 Se verifican lectura JSON, mallado Gmsh triangular y cuadrilateral, orden superior, conservación de cargas y análisis CST para distintos tamaños de malla. También se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados, encuadre completo, barra horizontal y navegación del lienzo.
 
 Alcance de esta versión: análisis estático lineal, material homogéneo e isótropo por elemento, espesor constante por elemento y condiciones de frontera cartesianas. Solo se distribuye CST como elemento de producción. Todavía no incluye plasticidad, grandes deformaciones ni dinámica. La visualización de familias mixtas requiere un adaptador específico.
+
 
 
 

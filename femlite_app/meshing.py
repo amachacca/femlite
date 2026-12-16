@@ -48,7 +48,7 @@ def generate(doc, config):
         raise RuntimeError("Instala Gmsh con python -m pip install gmsh; verifica sus bibliotecas del sistema.") from exc
     if gmsh.isInitialized():
         raise RuntimeError("La sesión Gmsh ya está inicializada.")
-    gmsh.initialize(readConfigFiles=False)
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add("femlite")
@@ -100,3 +100,4 @@ def generate(doc, config):
         return Mesh(nodes, cells, boundary, config)
     finally:
         gmsh.finalize()
+

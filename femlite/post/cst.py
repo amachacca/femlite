@@ -33,7 +33,12 @@ def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
         if not np.isfinite(scale):
             raise ValueError("Invalid deformation scale.")
         xy = xy + scale*np.array([model.disp(n)[:2] for n in tags])
-    tri = mtri.Triangulation(xy[:, 0], xy[:, 1], triangles)
+    # Reorient plotting triangles after exaggerated deformation as needed.
+    plot_triangles = triangles.copy()
+    a,b = xy[plot_triangles[:,1]]-xy[plot_triangles[:,0]], xy[plot_triangles[:,2]]-xy[plot_triangles[:,0]]
+    flipped = a[:,0]*b[:,1]-a[:,1]*b[:,0] < 0
+    plot_triangles[flipped] = plot_triangles[flipped][:,[0,2,1]]
+    tri = mtri.Triangulation(xy[:, 0], xy[:, 1], plot_triangles)
     fig = figure
     fig.clear()
     ax = fig.add_axes([0, 0, 1, 1])
@@ -125,8 +130,9 @@ def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
     bounds = xy
     if model_overlay or what == "model":
         from .model_layer import draw_model
-        original_tri = mtri.Triangulation(original_xy[:, 0], original_xy[:, 1], triangles)
-        overlay_bounds = draw_model(ax, model, tags, index, original_xy, original_tri)
+        overlay_xy = xy if what == "model" and deform else original_xy
+        overlay_tri = tri if what == "model" and deform else mtri.Triangulation(original_xy[:, 0], original_xy[:, 1], triangles)
+        overlay_bounds = draw_model(ax, model, tags, index, overlay_xy, overlay_tri)
         bounds = np.vstack((bounds, overlay_bounds))
     from .session import LABELS
     title = "Modelo" if what == "model" else LABELS.get((what, component), title)
@@ -173,4 +179,5 @@ def plot(model, what="mesh", component=None, *, show=False, **kwargs):
     if show:
         plt.show(block=False)
     return fig, fig.axes[0]
+
 

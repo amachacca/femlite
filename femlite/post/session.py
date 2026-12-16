@@ -43,7 +43,7 @@ class PlotSession:
         self.selected = None
         self.model_visible = True
 
-    def render(self, selected=None, model_visible=True):
+    def render(self, selected=None, model_visible=True, *, deform=None):
         if self.model.U is not self.solution:
             raise RuntimeError("El modelo cambió. Resuelve y abre de nuevo el visualizador.")
         if selected is not None and selected not in self.options:
@@ -60,6 +60,8 @@ class PlotSession:
         opts = dict(self.kwargs)
         opts.update(scale=self.scale, cmap=self.cmap, edges=False,
                     model_overlay=model_visible, cache=self.cache)
+        if deform is not None:
+            opts["deform"] = bool(deform)
         return self.draw(self.model, self.figure, what, comp, **opts)
 
     def export(self, directory):
@@ -73,5 +75,6 @@ class PlotSession:
             self.figure.savefig(path, dpi=130)
             paths[name] = path
         return paths
+
 
 
