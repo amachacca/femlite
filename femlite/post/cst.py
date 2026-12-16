@@ -1,11 +1,44 @@
-"""Matplotlib plots. CST fields are piecewise constant, with no nodal averaging."""
+"""CST postprocessing: direct element fields, no nodal recovery or smoothing."""
 import numpy as np
 import matplotlib.tri as mtri
+from matplotlib.collections import PolyCollection
 from .viewport import fit_bounds, draw_boundary
 
 
+
+def displacement_samples(model, xy, index, subdivisions=6):
+    """Sample each CST at subtriangle centroids using its own Cartesian N.
+
+    Subtriangles are display patches only: they introduce no FE nodes or
+    unknowns. Coordinates may be exaggerated/deformed; field evaluation
+    always uses the original Cartesian element coordinates.
+    """
+    if not isinstance(subdivisions, int) or subdivisions < 1:
+        raise ValueError("subdivisions must be a positive integer")
+    # Reference barycentric vertices for a uniform subdivision.
+    patches = []
+    def bary(i, j):
+        return np.array([subdivisions-i-j, i, j], dtype=float)/subdivisions
+    for i in range(subdivisions):
+        for j in range(subdivisions-i):
+            patches.append([bary(i,j), bary(i+1,j), bary(i,j+1)])
+            if i+j < subdivisions-1:
+                patches.append([bary(i+1,j), bary(i+1,j+1), bary(i,j+1)])
+    weights = np.asarray(patches)
+    centers = weights.mean(axis=1)
+    polygons, values = [], []
+    for element in model.elements.values():
+        d = np.array([model.disp(n) for n in element.nodes])
+        points = centers @ element.xy
+        values.append(element.displacement(points[:,0], points[:,1], d))
+        polygons.append(weights @ xy[[index[n] for n in element.nodes]])
+    return np.concatenate(polygons), np.concatenate(values)
+
+
+
 def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
-         cmap="viridis", edges=True, colorbar=True, model_overlay=False, cache=None):
+         cmap="viridis", edges=True, colorbar=True, model_overlay=False, cache=None,
+         displacement_subdivisions=6):
     """Plot mesh, displacement, stress, strain, von_mises or force vectors.
 
     Stress/strain use flat face colors; displacement uses the CST linear field.
@@ -83,7 +116,12 @@ def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
         keys = {"x": 0, "y": 1, "ux": 0, "uy": 1}
         if component not in keys:
             raise ValueError("Displacement component: x or y (linear CST component).")
-        artist = ax.tripcolor(tri, u[:, keys[component]], shading="gouraud", cmap=cmap)
+        polygons, values = displacement_samples(model, xy, index, displacement_subdivisions)
+        k = keys[component]
+        artist = PolyCollection(polygons, array=values[:, k], cmap=cmap,
+                                edgecolors="none", antialiased=False)
+        artist.set_clim(u[:, k].min(), u[:, k].max())
+        ax.add_collection(artist)
         if edges:
             ax.triplot(tri, color="0.3", linewidth=0.5)
         title = "displacement " + component

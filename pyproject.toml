@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "femlite"
-version = "0.4.1"
+version = "0.4.2"
 description = "Small linear 2D finite element package with sparse Cholesky"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,4 +25,4 @@ include = ["femlite*"]
 
 
 [tool.setuptools.package-data]
-femlite_app = ["check.svg"]
+femlite_app = ["check.svg", "logo.svg"]

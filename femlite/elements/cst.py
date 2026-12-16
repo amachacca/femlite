@@ -57,8 +57,14 @@ class CST(Element):
         self.D = self.material.getD()
 
     def shape(self, x, y):
-        """Scalar Cartesian shape functions N1, N2, N3."""
-        return np.array([1, x-self.xy[0, 0], y-self.xy[0, 1]]) @ self._Ncoef
+        """Cartesian N1, N2, N3 at a point or broadcast array of points."""
+        x, y = np.broadcast_arrays(x, y)
+        return np.stack((np.ones_like(x), x-self.xy[0, 0], y-self.xy[0, 1]),
+                        axis=-1) @ self._Ncoef
+
+    def displacement(self, x, y, d):
+        """Evaluate the CST displacement field u(x,y) = N(x,y) d."""
+        return self.shape(x, y) @ np.asarray(d, dtype=float).reshape(3, 2)
 
     def getN(self, x, y):
         N = self.shape(x, y)
@@ -101,3 +107,4 @@ class CST(Element):
         ans["internal_force"] = self.t*self.A*(self.B.T @ ans["stress"])
         ans["energy"] = float(0.5*d @ self.getK() @ d)
         return ans
+

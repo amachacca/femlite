@@ -129,8 +129,11 @@ class ResultViewer:
             if not math.isfinite(factor):
                 raise ValueError("La escala debe ser finita.")
             self.session.scale = factor
+            view = self.navigation.snapshot()
             _, ax = self.session.render(self.selected, self.model_visible.get())
-            self.navigation.attach(ax)
+            if hasattr(ax, "_femlite_bounds"):
+                ax.set_position([0, .12, 1, .88])
+            self.navigation.attach(ax, view=view)
             label = LABELS.get(self.selected, "Modelo") if self.selected else (
                 "Modelo" if self.model_visible.get() else "Sin selección")
             self.heading.set(label)
@@ -156,4 +159,5 @@ def view(model, *, show=True, **kwargs):
     if show:
         viewer.run()
     return viewer
+
 

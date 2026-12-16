@@ -3,6 +3,7 @@ import copy
 import os
 import time
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 import numpy as np
 from femlite_app.document import read_document
@@ -60,7 +61,8 @@ class TestDesktop(unittest.TestCase):
         self.wait_for(lambda: w.run_button.isEnabled())
         self.assertEqual(w.model_tab.verticalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.assertFalse(w.model_tab.verticalScrollBar().isVisible())
-        for control in (w.size_min, w.size_max):
+        self.assertFalse(w.windowIcon().isNull())
+        for control in (w.size_min, w.size_max, w.smoothing):
             self.assertLess(control.slider.geometry().right(), control.number.geometry().left())
             self.assertLess(abs(control.slider.geometry().center().y()-control.number.geometry().center().y()),3)
         w.resize(900, 480)
@@ -83,6 +85,12 @@ class TestDesktop(unittest.TestCase):
         self.wait_for(lambda: w.run_button.isEnabled())
         self.assertIsNot(w.controller.mesh, old)
         self.assertAlmostEqual(w.controller.mesh.config.max_size, .4)
+        w.smoothing.slider.setValue(8)
+        self.assertEqual(w.smoothing.number.value(),8)
+        w.smoothing.number.setValue(12)
+        self.assertEqual(w.smoothing.slider.value(),12)
+        self.wait_for(lambda: w.run_button.isEnabled())
+        self.assertEqual(w.controller.mesh.config.smoothing,12)
         w.auto_mesh.setChecked(False)
         w.size_max.set_value(.45)
         self.assertIsNone(w.controller.mesh)
@@ -106,7 +114,28 @@ class TestDesktop(unittest.TestCase):
         stress = next(b for b,q in w.result_options.items() if q==("stress","xx"))
         model = next(b for b,q in w.result_options.items() if q is None)
         self.assertTrue(model.isChecked())
+        # From full model and from a manually zoomed/panned viewport:
+        # switching even between differently rendered quantities preserves limits.
+        def limits():
+            ax = w.navigation.ax
+            return np.array([ax.get_xlim(),ax.get_ylim()])
+        before = limits()
+        for button in w.result_options:
+            button.click()
+            self.app.processEvents()
+            np.testing.assert_allclose(limits(),before,atol=1e-10)
+        ax = w.navigation.ax
+        w.navigation.zoom(SimpleNamespace(inaxes=ax,xdata=2,ydata=3,step=3))
+        w.navigation.press(SimpleNamespace(inaxes=ax,button=1,dblclick=False,x=100,y=100))
+        w.navigation.motion(SimpleNamespace(inaxes=ax,x=135,y=120))
+        w.navigation.release(None)
+        before = limits()
+        for button in w.result_options:
+            button.click()
+            self.app.processEvents()
+            np.testing.assert_allclose(limits(),before,atol=1e-10)
         stress.click()
+        np.testing.assert_allclose(limits(),before,atol=1e-10)
         self.assertFalse(model.isChecked())
         self.assertFalse(w.session.model_visible)
         field = w.figure.axes[0].collections[0]

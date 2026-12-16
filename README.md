@@ -1,4 +1,4 @@
-# FemLite 0.4.1
+# FemLite 0.4.2
 
 Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas.
 
@@ -20,11 +20,11 @@ El motor puede instalarse de forma independiente mediante `python -m pip install
 ### Flujo de uso
 
 1. Abrir un modelo JSON. Se muestra la geometría, apoyos y cargas.
-2. En **Modelo**, elegir la familia triangular o cuadrilateral, el algoritmo Gmsh, los tamaños mínimo y máximo de referencia y las iteraciones de suavizado.
+2. En **Modelo**, elegir la familia triangular o cuadrilateral, el algoritmo Gmsh, los tamaños mínimo y máximo de referencia y las iteraciones de suavizado (deslizador y campo numérico sincronizados).
 3. Elegir un elemento finito compatible mediante los botones de selección. Solo se muestran elementos cuya formulación y adaptador gráfico estén registrados.
 4. El **Mallado automático** viene activado: la malla se regenera en segundo plano 300 ms después del último cambio. Los tamaños iniciales se calculan a partir de la geometría y se pueden ajustar con deslizadores o con los campos numéricos adyacentes. Si se desactiva el modo automático, pulsa **Generar malla**. La conectividad de las aristas conserva las condiciones de frontera independientemente de la discretización.
 5. Pulsar **Ejecutar análisis**, arriba a la derecha. Se ensambla y resuelve usando FEMLite y se habilita la pestaña **Resultados**.
-6. Elegir **Modelo** o un resultado (selección exclusiva). La casilla **Mostrar en estado deformado** cambia la geometría representada, no los valores calculados. Ajusta la escala de deformada si lo necesitas. Zoom con la rueda, pan arrastrando y doble clic para ajustar la vista.
+6. Elegir **Modelo** o un resultado (selección exclusiva). La casilla **Mostrar en estado deformado** cambia la geometría representada, no los valores calculados. Ajusta la escala de deformada si lo necesitas. Zoom con la rueda, pan arrastrando y doble clic para ajustar la vista. El centro y el zoom se conservan al cambiar de resultado.
 
 El CST es el único elemento de análisis implementado. Las mallas cuadriláteras se pueden generar e inspeccionar, pero el análisis correspondiente permanece deshabilitado hasta implementar Q4 u otro elemento compatible. Los tamaños Gmsh son objetivos de discretización, no garantías estrictas del tamaño final de cada celda; la recombinación y subdivisión pueden reducirlos.
 
@@ -146,7 +146,7 @@ El visualizador independiente de la API `model.view()` usa Tkinter y un único l
 
 Las demás casillas son mutuamente excluyentes: al activar un resultado se desactiva el anterior. Se incluyen las dos componentes de desplazamiento, la forma deformada, las cuatro componentes de esfuerzo, las cuatro de deformación, von Mises, energía, reacciones y fuerzas internas/de extremo. La interfaz clara tiene un panel lateral plegable, barra de estado con coordenadas cartesianas en tiempo real, y un lienzo sin ejes ni marco. La barra de color horizontal muestra los valores encima. Usa la rueda del ratón para hacer zoom centrado en el cursor, arrastra con el botón izquierdo o central para desplazar la vista y pulsa dos veces o usa Ajustar vista para encuadrar el dominio completo. Las reacciones conservan el encuadre del modelo incluso si se oculta la malla. Se conserva la escala geométrica en ambas direcciones al cambiar el tamaño de la ventana. También permite ajustar la escala de la deformada y guardar la vista como PNG.
 
-Se mantiene una sola figura y se recuperan las respuestas elementales bajo demanda, una vez por sesión. Las tensiones y deformaciones del CST tienen un único color por triángulo, sin interpolación nodal. Las componentes de desplazamiento conservan la visualización lineal.
+Se mantiene una sola figura y se recuperan las respuestas elementales bajo demanda, una vez por sesión. Las tensiones, deformaciones, von Mises y energía elemental del CST tienen un único color por triángulo, sin promediado nodal. Los desplazamientos son lineales dentro de cada CST: se evalúa directamente u(x,y) = N(x,y)d en el centro de pequeñas subdivisiones gráficas, sin suavizado de colores ni promediado entre elementos. Los colores de esas subdivisiones son muestras del campo, no nuevos elementos finitos. Las fuerzas y reacciones se muestran como vectores nodales.
 
 `model.plot_all()` abre el mismo visualizador. La API `model.plot("stress", "xx")` se conserva para generar una figura individual programáticamente. Para exportar sin abrir ventanas:
 

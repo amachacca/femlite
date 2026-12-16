@@ -43,14 +43,20 @@ class Navigation:
         ):
             canvas.mpl_connect(name, handler)
 
-    def attach(self, ax, *, preserve=False):
-        old = self.ax
-        limits = (old.get_xlim(), old.get_ylim()) if preserve and old is not None else None
+    def snapshot(self):
+        """Capture the actual viewport before clearing/rebuilding the figure."""
+        if self.ax is None or not hasattr(self.ax, "_femlite_bounds"):
+            return None
+        x, y = self.ax.get_xlim(), self.ax.get_ylim()
+        return ((sum(x)/2, sum(y)/2),
+                (x[1]-x[0])/max(self.ax.bbox.width, 1), self.fitted)
+
+    def attach(self, ax, *, view=None):
         self.ax, self.drag = ax, None
         self._size = (max(ax.bbox.width, 1), max(ax.bbox.height, 1))
-        if limits is not None and not self.fitted and hasattr(ax, "_femlite_bounds"):
-            x, y = limits
-            self._center_scale((sum(x)/2, sum(y)/2), (x[1]-x[0])/max(old.bbox.width, 1))
+        if view is not None and hasattr(ax, "_femlite_bounds"):
+            center, scale, self.fitted = view
+            self._center_scale(center, scale)
         else:
             self.fit()
 
@@ -125,3 +131,4 @@ class Navigation:
             self._center_scale((sum(x)/2, sum(y)/2), (x[1]-x[0])/self._size[0])
             self._size = (max(self.ax.bbox.width, 1), max(self.ax.bbox.height, 1))
             self.canvas.draw_idle()
+

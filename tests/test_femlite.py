@@ -69,21 +69,56 @@ class TestCST(unittest.TestCase):
             solve_spd(csc_matrix([[1.,2.],[2.,1.]]),[1,1],"python")
 
     def test_plot_constant_faces(self):
-        import matplotlib
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-        m=Model()
-        m.node(1,0,0).node(2,1,0).node(3,0,1).node(4,1,1)
-        m.cst(1,1,2,3,1000,.25).cst(2,2,4,3,2000,.25)
+        from femlite.post.session import PlotSession
+        for mode in ("plane_stress", "plane_strain"):
+            m=Model()
+            m.node(1,0,0).node(2,1,0).node(3,0,1).node(4,1,1)
+            # Mixed vertex orientation and different material/strain in each CST.
+            m.cst(1,1,2,3,1000,.25,mode=mode).cst(2,2,3,4,2000,.25,mode=mode)
+            for n,(x,y) in m.nodes.items():
+                m.sp(n,1,.02*x+.01*x*y)
+                m.sp(n,2,.04*y+.005*x*y)
+            m.solve("python")
+            session = PlotSession(m, scale=3)
+            expected = [(("stress", c), lambda r,i=i:r["stress"][i])
+                        for i,c in enumerate(("xx","yy","xy"))]
+            expected += [(("strain", c), lambda r,i=i:r["strain"][i])
+                         for i,c in enumerate(("xx","yy","xy"))]
+            expected += [(("stress","zz"),lambda r:r["sigma_z"]),
+                         (("strain","zz"),lambda r:r["epsilon_z"]),
+                         (("von_mises",None),lambda r:r["von_mises"]),
+                         (("energy",None),lambda r:r["energy"])]
+            for quantity, get_value in expected:
+                target = [get_value(m.result(t)) for t in m.elements]
+                for deform in (False,True):
+                    _, ax = session.render(quantity,False,deform=deform)
+                    artist = ax.collections[0]
+                    self.assertEqual(len(artist.get_paths()),2)
+                    np.testing.assert_allclose(artist.get_array(),target)
+
+    def test_plot_direct_displacement_samples(self):
+        from femlite.post.session import PlotSession
+        m = Model()
+        m.node(1,1,2).node(2,1,4).node(3,4,2)
+        m.cst(1,1,2,3,1000,.25)
         for n,(x,y) in m.nodes.items():
-            m.sp(n,1,.02*x)
-            m.sp(n,2,0)
+            m.sp(n,1,.02*x+.03*y)
+            m.sp(n,2,-.01*x+.04*y)
         m.solve("python")
-        fig,ax=m.plot("stress","xx", colorbar=False)
-        values=ax.collections[0].get_array()
-        self.assertEqual(len(values),2)
-        np.testing.assert_allclose(values,[m.result(1)["stress"][0],m.result(2)["stress"][0]])
-        plt.close(fig)
+        session = PlotSession(m, scale=3, displacement_subdivisions=4)
+        for k,comp in enumerate(("x","y")):
+            _, ax = session.render(("displacement",comp),False,deform=False)
+            artist = ax.collections[0]
+            values = artist.get_array().copy()
+            self.assertEqual(len(values),16)
+            self.assertGreater(np.ptp(values),0)
+            centers = np.array([p.vertices[:3].mean(axis=0) for p in artist.get_paths()])
+            x,y = centers.T
+            np.testing.assert_allclose(values, .02*x+.03*y if k==0 else -.01*x+.04*y)
+            _, ax = session.render(("displacement",comp),False,deform=True)
+            np.testing.assert_allclose(ax.collections[0].get_array(),values)
+            self.assertFalse(np.allclose(ax.collections[0].get_paths()[0].vertices,
+                                         artist.get_paths()[0].vertices))
 
     def test_unrestrained(self):
         m=Model()
@@ -93,3 +128,4 @@ class TestCST(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

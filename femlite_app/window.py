@@ -1,7 +1,9 @@
 """Qt desktop application; one canvas and a serial background computation worker."""
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTabWidget, QRadioButton, QButtonGroup, QCheckBox, QFileDialog, QMessageBox,
@@ -15,7 +17,7 @@ from .document import read_document
 from .elements import OPTIONS
 from .meshing import MeshConfig, ALGORITHMS
 from .preview import draw_preview
-from .controls import apply_theme, SilentScroll, SizeControl, ComboBox, SpinBox, DoubleSpinBox
+from .controls import apply_theme, SilentScroll, SizeControl, ComboBox, IntegerControl, DoubleSpinBox
 from .settings import mesh_sizes
 
 
@@ -42,6 +44,9 @@ class Application(QMainWindow):
     def __init__(self, doc):
         super().__init__()
         apply_theme(QApplication.instance())
+        self.logo = QIcon(str(Path(__file__).with_name("logo.svg")))
+        self.setWindowIcon(self.logo)
+        QApplication.instance().setWindowIcon(self.logo)
         self.controller = Controller(doc)
         self.session = None
         self._revision = 0
@@ -66,6 +71,10 @@ class Application(QMainWindow):
         self.toggle = QPushButton("☰  Contraer")
         self.toggle.clicked.connect(self.toggle_panel)
         top.addWidget(self.toggle)
+        logo = QLabel()
+        logo.setPixmap(self.logo.pixmap(28, 28))
+        logo.setToolTip("FEMLite")
+        top.addWidget(logo)
         self.caption = QLabel(objectName="title")
         top.addWidget(self.caption, 1)
         self.run_button = QPushButton("Ejecutar análisis", objectName="primary")
@@ -140,11 +149,8 @@ class Application(QMainWindow):
         self.size_min.changed.connect(lambda v: self.size_changed(True, v))
         self.size_max.changed.connect(lambda v: self.size_changed(False, v))
         label(p, "Iteraciones de suavizado")
-        self.smoothing = SpinBox()
-        self.smoothing.setRange(0, 100)
-        self.smoothing.setValue(5)
-        self.smoothing.setKeyboardTracking(False)
-        self.smoothing.valueChanged.connect(lambda _: self.invalidate())
+        self.smoothing = IntegerControl(0, 100, 5)
+        self.smoothing.changed.connect(lambda _: self.invalidate())
         p.addWidget(self.smoothing)
         p.addSpacing(7)
         label(p, "Elemento finito", "section")
@@ -253,8 +259,9 @@ class Application(QMainWindow):
         self.mesh_button.setEnabled(not self.auto_mesh.isChecked() and not self.busy)
 
     def preview(self, preserve=False):
+        view = self.navigation.snapshot() if preserve and not self.navigation.fitted else None
         ax = draw_preview(self.figure, self.controller.document, self.controller.mesh)
-        self.navigation.attach(ax, preserve=preserve)
+        self.navigation.attach(ax, view=view)
         self.caption.setText(self.controller.document.get("name", "Modelo"))
         mesh = self.controller.mesh
         status = (f"{len(mesh.nodes)} nodos | {len(mesh.cells)} elementos" if mesh
@@ -321,6 +328,7 @@ class Application(QMainWindow):
         span = max(np.ptp(np.array(list(model.nodes.values())), axis=0).max(), 1e-12)
         umax = np.linalg.norm(model.U.reshape(-1, 2), axis=1).max()
         self.session = PlotSession(model, figure=self.figure, scale=.05*span/umax if umax else 1.)
+        self._result_view_started = False
         self.build_results()
         self.tabs.setTabEnabled(1, True)
         self.tabs.setCurrentIndex(1)
@@ -368,8 +376,13 @@ class Application(QMainWindow):
         try:
             self.session.scale = self.scale.value()
             q = self.result_options[self.result_group.checkedButton()]
+            view = self.navigation.snapshot() if self._result_view_started else None
             _, ax = self.session.render(q, model_visible=q is None, deform=self.deformed.isChecked())
-            self.navigation.attach(ax, preserve=True)
+            # Reserve the colorbar area also for Modelo, so switching results
+            # keeps the identical drawing area and Cartesian limits.
+            ax.set_position([0, .12, 1, .88])
+            self.navigation.attach(ax, view=view)
+            self._result_view_started = True
             name = LABELS.get(q, "Modelo")
             self.caption.setText(name)
             m = self.session.model
@@ -383,6 +396,7 @@ class Application(QMainWindow):
         if index == 1 and self.session:
             self.render_result()
         elif index == 0:
+            self._result_view_started = False
             self.preview(preserve=True)
 
     def open_json(self):

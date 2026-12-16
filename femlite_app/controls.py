@@ -162,3 +162,30 @@ class SizeControl(QWidget):
     def _slider(self,pos):
         value=self.low*(self.high/self.low)**(pos/1000)
         self.number.setValue(value)
+
+
+class IntegerControl(QWidget):
+    """Synchronized integer slider and editable field."""
+    changed = Signal(int)
+
+    def __init__(self, minimum, maximum, value):
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.slider = Slider(Qt.Orientation.Horizontal)
+        self.slider.setRange(minimum, maximum)
+        self.number = SpinBox()
+        self.number.setRange(minimum, maximum)
+        self.number.setKeyboardTracking(False)
+        self.number.setFixedWidth(101)
+        layout.addWidget(self.slider, 1)
+        layout.addWidget(self.number)
+        self.slider.setValue(value)
+        self.number.setValue(value)
+        self.slider.valueChanged.connect(self.number.setValue)
+        self.number.valueChanged.connect(self.slider.setValue)
+        self.number.valueChanged.connect(self.changed.emit)
+
+    def value(self):
+        return self.number.value()
