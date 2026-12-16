@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "femlite"
+version = "0.2.0"
+description = "Small linear 2D finite element package with sparse Cholesky"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "matplotlib>=3.7"]
+
+[project.optional-dependencies]
+cholmod = ["scikit-sparse>=0.4.12,<0.5"]
+
+[tool.setuptools.packages.find]
+include = ["femlite*"]

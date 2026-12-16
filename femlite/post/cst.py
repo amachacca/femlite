@@ -1,0 +1,120 @@
+"""Matplotlib plots. CST fields are piecewise constant, with no nodal averaging."""
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.tri as mtri
+
+
+def plot(model, what="mesh", component=None, *, deform=False, scale=1.0,
+         cmap="viridis", edges=True, show=False, colorbar=True):
+    """Plot mesh, displacement, stress, strain, von_mises or force vectors.
+
+    Stress/strain use flat face colors; displacement uses the CST linear field.
+    'forces' plots applied equivalent nodal forces; 'internal_force' plots
+    each element's own internal nodal forces. 'reaction' plots constrained reactions.
+    Returns (figure, axes).
+    """
+    aliases = {"stresses": "stress", "strains": "strain", "displacements": "displacement",
+               "force": "forces", "reactions": "reaction", "deformed": "deformed"}
+    what = aliases.get(what, what)
+    if not model.elements:
+        raise ValueError("No elements to plot.")
+    if what != "mesh" or deform:
+        model._require_solution()
+    tags = list(model.nodes)
+    index = {n: i for i, n in enumerate(tags)}
+    xy = np.array([model.nodes[n] for n in tags])
+    triangles = np.array([[index[n] for n in e.nodes] for e in model.elements.values()])
+    # Matplotlib expects anticlockwise triangles. Keep element order unchanged.
+    a, b = xy[triangles[:, 1]]-xy[triangles[:, 0]], xy[triangles[:, 2]]-xy[triangles[:, 0]]
+    cw = a[:, 0]*b[:, 1]-a[:, 1]*b[:, 0] < 0
+    triangles[cw] = triangles[cw][:, [0, 2, 1]]
+    if deform or what == "deformed":
+        if not np.isfinite(scale):
+            raise ValueError("Invalid deformation scale.")
+        xy = xy + scale*np.array([model.disp(n)[:2] for n in tags])
+    tri = mtri.Triangulation(xy[:, 0], xy[:, 1], triangles)
+    fig, ax = plt.subplots(layout="constrained")
+
+    title, artist = what, None
+    if what in ("mesh", "deformed"):
+        ax.triplot(tri, color="0.25", linewidth=0.8)
+    elif what in ("stress", "strain", "von_mises", "energy"):
+        results = [model.result(e) for e in model.elements]
+        if what == "stress":
+            component = component or "xx"
+            keys = {"xx": 0, "yy": 1, "xy": 2, "sigma_x": 0, "sigma_y": 1, "tau_xy": 2}
+            if component in ("von_mises", "vm"):
+                values = [r["von_mises"] for r in results]
+            elif component in ("zz", "sigma_z"):
+                values = [r["sigma_z"] for r in results]
+            elif component in keys:
+                values = [r["stress"][keys[component]] for r in results]
+            else:
+                raise ValueError("Stress component: xx, yy, xy, zz, von_mises.")
+        elif what == "strain":
+            component = component or "xx"
+            keys = {"xx": 0, "yy": 1, "xy": 2, "epsilon_x": 0, "epsilon_y": 1, "gamma_xy": 2}
+            if component in ("zz", "epsilon_z"):
+                values = [r["epsilon_z"] for r in results]
+            elif component in keys:
+                values = [r["strain"][keys[component]] for r in results]
+            else:
+                raise ValueError("Strain component: xx, yy, xy, zz.")
+        else:
+            values = [r[what] for r in results]
+        title = what + (" " + component if component else "")
+        # IMPORTANT: one scalar per triangle, never interpolated or smoothed.
+        artist = ax.tripcolor(tri, facecolors=np.asarray(values), shading="flat",
+                              cmap=cmap, edgecolors="0.25" if edges else "none", linewidth=0.6)
+    elif what == "displacement":
+        component = component or "x"
+        u = np.array([model.disp(n)[:2] for n in tags])
+        keys = {"x": 0, "y": 1, "ux": 0, "uy": 1}
+        if component not in keys:
+            raise ValueError("Displacement component: x or y (linear CST component).")
+        artist = ax.tripcolor(tri, u[:, keys[component]], shading="gouraud", cmap=cmap)
+        if edges:
+            ax.triplot(tri, color="0.3", linewidth=0.5)
+        title = "displacement " + component
+    elif what in ("forces", "reaction", "internal_force", "end_force", "equivalent_load"):
+        ax.triplot(tri, color="0.6", linewidth=0.7)
+        if what == "forces":
+            v = model.F.reshape(-1, model.ndf)[:, :2]
+            points = xy
+        elif what == "reaction":
+            v = np.zeros_like(xy)
+            for n, d in model._prescribed:
+                if d < 2:
+                    v[index[n], d] = model.reaction(n)[d]
+            points = xy
+        else:
+            points, v = [], []
+            for e in model.elements.values():
+                verts = xy[[index[n] for n in e.nodes]]
+                # Move each arrow slightly towards its own element centroid.
+                points.extend(0.85*verts + 0.15*verts.mean(axis=0))
+                v.extend(model.result(e.tag)[what].reshape(3, 2))
+            points, v = np.asarray(points), np.asarray(v)
+        mag = np.linalg.norm(v, axis=1)
+        active = mag > 0
+        if active.any():
+            artist = ax.quiver(points[active, 0], points[active, 1],
+                               v[active, 0], v[active, 1], mag[active],
+                               cmap=cmap, angles="xy", scale_units="xy")
+        title = {"forces": "Applied equivalent nodal forces", "reaction": "Support reactions",
+                 "internal_force": "Element internal nodal forces",
+                 "end_force": "Element end forces (internal - distributed loads)",
+                 "equivalent_load": "Element equivalent distributed loads"}[what]
+    else:
+        raise ValueError("Unknown plot quantity.")
+    if artist is not None and colorbar:
+        fig.colorbar(artist, ax=ax, label=title)
+    ax.set_aspect("equal")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    ax.set_title(title)
+    ax.autoscale_view()
+    fig.canvas.manager.set_window_title(title)
+    if show:
+        plt.show(block=False)
+    return fig, ax
