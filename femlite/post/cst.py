@@ -1,6 +1,7 @@
 """Matplotlib plots. CST fields are piecewise constant, with no nodal averaging."""
 import numpy as np
 import matplotlib.tri as mtri
+from .viewport import fit_bounds, draw_boundary
 
 
 def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
@@ -35,7 +36,9 @@ def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
     tri = mtri.Triangulation(xy[:, 0], xy[:, 1], triangles)
     fig = figure
     fig.clear()
-    ax = fig.add_subplot(111)
+    ax = fig.add_axes([0, 0, 1, 1])
+    fig.set_facecolor("white")
+    ax.set_axis_off()
 
     title, artist = what, None
     if what in ("mesh", "model", "deformed"):
@@ -99,31 +102,52 @@ def draw(model, figure, what="mesh", component=None, *, deform=False, scale=1.0,
                 points.extend(0.85*verts + 0.15*verts.mean(axis=0))
                 v.extend(result[what].reshape(3, 2))
             points, v = np.asarray(points), np.asarray(v)
+        # Keep the structural domain visible even if only base reactions exist.
+        if not model_overlay and not edges:
+            draw_boundary(ax, xy, triangles)
         mag = np.linalg.norm(v, axis=1)
         active = mag > 0
         if active.any():
+            # Arrow length uses a common graphic scale for this force result.
+            span = max(np.ptp(xy, axis=0).max(), 1e-12)
+            arrows = v[active] * (.10*span / mag[active].max())
             artist = ax.quiver(points[active, 0], points[active, 1],
-                               v[active, 0], v[active, 1], mag[active],
-                               cmap=cmap, angles="xy", scale_units="xy")
+                               arrows[:, 0], arrows[:, 1], mag[active],
+                               cmap=cmap, angles="xy", scale_units="xy", scale=1,
+                               width=.004, zorder=5)
+            xy = np.vstack((xy, points[active]+arrows))
         title = {"forces": "Applied equivalent nodal forces", "reaction": "Support reactions",
                  "internal_force": "Element internal nodal forces",
                  "end_force": "Element end forces (internal - distributed loads)",
                  "equivalent_load": "Element equivalent distributed loads"}[what]
     else:
         raise ValueError("Unknown plot quantity.")
+    bounds = xy
     if model_overlay or what == "model":
         from .model_layer import draw_model
         original_tri = mtri.Triangulation(original_xy[:, 0], original_xy[:, 1], triangles)
-        draw_model(ax, model, tags, index, original_xy, original_tri)
-    if artist is not None and colorbar:
-        fig.colorbar(artist, ax=ax, label=title)
-    ax.set_aspect("equal")
-    ax.set_xlabel("x")
-    ax.set_ylabel("y")
+        overlay_bounds = draw_model(ax, model, tags, index, original_xy, original_tri)
+        bounds = np.vstack((bounds, overlay_bounds))
     from .session import LABELS
     title = "Modelo" if what == "model" else LABELS.get((what, component), title)
-    ax.set_title(title)
-    ax.autoscale_view()
+    if artist is not None and colorbar:
+        # Dedicated full-width horizontal scale. No axes frames or legend box.
+        ax.set_position([0, .12, 1, .88])
+        cax = fig.add_axes([.035, .025, .93, .027])
+        from matplotlib.ticker import FuncFormatter, MaxNLocator
+        bar = fig.colorbar(artist, cax=cax, orientation="horizontal", ticklocation="top",
+                           format=FuncFormatter(lambda value, pos: f"{value:.4g}"),
+                           ticks=MaxNLocator(nbins=6))
+        bar.outline.set_visible(False)
+        for spine in cax.spines.values():
+            spine.set_visible(False)
+        cax.tick_params(axis="x", length=0, pad=3, labelsize=9)
+        cax.xaxis.get_offset_text().set_fontsize(8)
+    ax._femlite_bounds = bounds
+    ax.set_aspect("auto")
+    fit_bounds(ax, ax._femlite_bounds)
+    # Status/header displays the name in the desktop viewer.
+    ax._femlite_title = title
     return fig, ax
 
 
@@ -140,7 +164,7 @@ def element_results(model, cache=None):
 def plot(model, what="mesh", component=None, *, show=False, **kwargs):
     """Standalone figure for programmatic use."""
     import matplotlib.pyplot as plt
-    fig = plt.figure(layout="constrained")
+    fig = plt.figure()
     try:
         draw(model, fig, what, component, **kwargs)
     except Exception:
@@ -149,3 +173,4 @@ def plot(model, what="mesh", component=None, *, show=False, **kwargs):
     if show:
         plt.show(block=False)
     return fig, fig.axes[0]
+

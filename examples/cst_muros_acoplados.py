@@ -1,10 +1,10 @@
-"""Ejemplo FemLite 0.3.0: dos muros acoplados de dos niveles mediante CST.
+"""Ejemplo FemLite 0.3.1: dos muros acoplados de dos niveles mediante CST.
 
 Geometría y cargas ilustrativas, adoptadas a partir de la imagen de referencia.
 Unidades: N, m, Pa. Análisis estático lineal con bases empotradas.
 Ejecutar: python cst_muros_acoplados.py
 Opciones: --mode plane_strain --mesh-size 0.20 --no-show --output resultados
-Requiere el paquete femlite 0.3.0 instalado.
+Requiere el paquete femlite 0.3.1 instalado.
 """
 import argparse
 from pathlib import Path
@@ -151,4 +151,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

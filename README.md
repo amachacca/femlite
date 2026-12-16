@@ -1,4 +1,4 @@
-# FemLite 0.3.0
+# FemLite 0.3.1
 
 Paquete educativo de elementos finitos para elasticidad lineal bidimensional con pequeñas deformaciones. Incluye el triángulo de tres nodos CST (Constant Strain Triangle), formulado en coordenadas cartesianas.
 
@@ -130,7 +130,7 @@ model.view(scale=100)
 
 El visualizador de escritorio usa Tkinter y un único lienzo de Matplotlib. La casilla **Modelo** reúne geometría, malla, restricciones y cargas externas. Puede activarse junto a un resultado. La geometría de referencia permanece sin deformar cuando se superpone con la deformada. Las cargas concentradas y las cargas distribuidas equivalentes se distinguen por color; sus flechas utilizan escalas gráficas independientes.
 
-Las demás casillas son mutuamente excluyentes: al activar un resultado se desactiva el anterior. Se incluyen las dos componentes de desplazamiento, la forma deformada, las cuatro componentes de esfuerzo, las cuatro de deformación, von Mises, energía, reacciones y fuerzas internas/de extremo. La ventana permite zoom, desplazamiento, ajustar la escala de la deformada y guardar la vista como PNG.
+Las demás casillas son mutuamente excluyentes: al activar un resultado se desactiva el anterior. Se incluyen las dos componentes de desplazamiento, la forma deformada, las cuatro componentes de esfuerzo, las cuatro de deformación, von Mises, energía, reacciones y fuerzas internas/de extremo. La interfaz clara tiene un panel lateral plegable, barra de estado con coordenadas cartesianas en tiempo real, y un lienzo sin ejes ni marco. La barra de color horizontal muestra los valores encima. Usa la rueda del ratón para hacer zoom centrado en el cursor, arrastra con el botón izquierdo o central para desplazar la vista y pulsa dos veces o usa Ajustar vista para encuadrar el dominio completo. Las reacciones conservan el encuadre del modelo incluso si se oculta la malla. Se conserva la escala geométrica en ambas direcciones al cambiar el tamaño de la ventana. También permite ajustar la escala de la deformada y guardar la vista como PNG.
 
 Se mantiene una sola figura y se recuperan las respuestas elementales bajo demanda, una vez por sesión. Las tensiones y deformaciones del CST tienen un único color por triángulo, sin interpolación nodal. Las componentes de desplazamiento conservan la visualización lineal.
 
@@ -162,6 +162,7 @@ femlite/
         session.py          Sesión de figura única y caché de resultados
         model_layer.py      Malla, apoyos y cargas
         viewer.py           Interfaz de escritorio Tkinter
+        viewport.py         Encuadre, zoom, pan y coordenadas
         __init__.py         Despacho, view y exportación
 examples/
     cst_muros_acoplados.py   Muros acoplados de dos pisos
@@ -205,7 +206,8 @@ En un servidor sin interfaz gráfica se puede establecer MPLBACKEND=Agg.
 python -m unittest discover -s tests -v
 ```
 
-Se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados.
+Se verifican campos lineales en ambos estados planos, equilibrio, Cholesky, mecanismos, valores constantes en cada triángulo, modelos independientes, ensamblaje de un elemento de tamaño distinto y una figura reutilizada para todos los resultados, encuadre completo, barra horizontal y navegación del lienzo.
 
 Alcance de esta versión: análisis estático lineal, material homogéneo e isótropo por elemento, espesor constante por elemento y condiciones de frontera cartesianas. Solo se distribuye CST como elemento de producción. Todavía no incluye plasticidad, grandes deformaciones ni dinámica. La visualización de familias mixtas requiere un adaptador específico.
+
 

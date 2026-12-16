@@ -5,15 +5,9 @@ from matplotlib.lines import Line2D
 
 def draw_model(ax, model, tags, index, xy, tri):
     ax.triplot(tri, color="#64748b", linewidth=0.45, alpha=.8, zorder=3)
-    # Each boundary edge belongs to exactly one triangle.
-    triangles = tri.triangles
-    edges = np.sort(np.concatenate((triangles[:, [0, 1]],
-                                    triangles[:, [1, 2]],
-                                    triangles[:, [2, 0]])), axis=1)
-    unique, counts = np.unique(edges, axis=0, return_counts=True)
-    from matplotlib.collections import LineCollection
-    ax.add_collection(LineCollection(xy[unique[counts == 1]], colors="#172b4d",
-                                    linewidths=1.5, zorder=4))
+    from .viewport import draw_boundary
+    draw_boundary(ax, xy, tri.triangles, color="#172b4d", linewidth=1.4, zorder=4)
+    bounds = [xy]
     handles = [Line2D([], [], color="#172b4d", label="Geometría y malla")]
     masks = {}
     for node, dof in model._prescribed:
@@ -53,11 +47,13 @@ def draw_model(ax, model, tags, index, xy, tri):
                     if len(ids):
                         v = np.zeros((len(ids), 2))
                         v[:, d] = values[ids, d]*factor
+                        bounds.append(xy[ids]+v)
                         ax.quiver(*xy[ids].T, *v.T, color=color, angles="xy",
                                   scale_units="xy", scale=1, width=.003,
                                   zorder=5, clip_on=False)
                 handles.append(Line2D([], [], color=color, marker=">",
                                       linestyle="none", label=label+" (escala propia)"))
-    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, -.12),
-              fontsize=7, ncol=2, frameon=False)
-    ax.margins(.12)
+    ax.legend(handles=handles, loc="upper left", fontsize=8,
+              frameon=False, borderpad=.6)
+    return np.vstack(bounds)
+

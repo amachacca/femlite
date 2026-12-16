@@ -34,7 +34,6 @@ class PlotSession:
         self.options = tuple(q for q in quantities if q[0] not in
                              ("mesh", "model", "forces", "equivalent_load"))
         self.figure = Figure(figsize=(8, 6))
-        self.figure.subplots_adjust(left=.10, right=.90, bottom=.16, top=.90)
         FigureCanvasAgg(self.figure)
         self.cache = {}
         self.scale = scale
@@ -51,7 +50,7 @@ class PlotSession:
         self.selected, self.model_visible = selected, model_visible
         if selected is None and not model_visible:
             self.figure.clear()
-            ax = self.figure.add_subplot(111)
+            ax = self.figure.add_axes([0, 0, 1, 1])
             ax.set_axis_off()
             ax.text(.5, .5, "Selecciona un resultado o activa Modelo",
                     ha="center", va="center", transform=ax.transAxes)
@@ -73,3 +72,4 @@ class PlotSession:
             self.figure.savefig(path, dpi=130)
             paths[name] = path
         return paths
+
